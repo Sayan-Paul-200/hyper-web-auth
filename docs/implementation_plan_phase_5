@@ -1,0 +1,239 @@
+# Phase 5: Unified Multi-Step Login/Register Form & Forced Checkout Auth
+
+## Background & Problem Statement
+
+The client requires two major changes:
+1. **Forced Checkout Authentication**: Non-logged-in users arriving at the checkout page with items in cart must be forced to log in or register before they can proceed.
+2. **Unified Form**: The current separate Login and Register phone forms must be replaced with a single, Myntra-inspired multi-step "Login or Signup" form that intelligently routes new users to registration and existing users to login — all within one seamless AJAX-driven flow.
+
+---
+
+## Answering Your Doubts
+
+### Doubt 1: Google Registration — Can we auto-populate names and username?
+
+**Yes, absolutely.** Our existing `create_customer_from_google_profile()` in [class-hwa-customer-service.php](file:///d:/Z_Work/Sayan/acordell.com/hyper-web-auth/includes/class-hwa-customer-service.php) already does this:
+- **First name** ← `given_name` from Google ID token ✅
+- **Last name** ← `family_name` from Google ID token ✅
+- **Username** ← Derived from email prefix (e.g., `sayanpaul666.ap@gmail.com` → `sayanpaul666.ap`) ✅
+- **Display name / Nickname** ← We currently set this implicitly, but we should explicitly set `nickname` and `display_name` from the full `name` claim.
+
+> [!NOTE]
+> The only enhancement needed is explicitly setting the `nickname` meta field during Google customer creation.
+
+### Doubt 2: Phone Registration — How to set names, nickname, username?
+
+Since the unified form deliberately removes the name/email fields (Myntra-style — phone number only), we must auto-generate everything for phone-only registrations:
+
+| Field | Auto-Generation Strategy |
+|-------|--------------------------|
+| **Email** | User-provided (optional in Step 3). If blank: `phone.{hash}@{domain}` |
+| **Username** | `user_{last_6_digits_of_phone}` with uniqueness suffix |
+| **First name** | User-provided (required in Step 3) |
+| **Last name** | User-provided (required in Step 3) |
+| **Nickname** | Same as username |
+| **Display name** | `{first_name} {last_name}` |
+
+> [!IMPORTANT]
+> A 3-step form is used: Step 1 (phone), Step 2 (OTP), Step 3 (profile — only for new users). This collects real names while keeping the initial friction low. Email is optional — if provided, the user can later link Google easily.
+
+---
+
+## Proposed Changes
+
+### 1. Forced Checkout Redirect
+
+#### [MODIFY] [public/class-hyper-web-auth-public.php](file:///d:/Z_Work/Sayan/acordell.com/hyper-web-auth/public/class-hyper-web-auth-public.php)
+
+-   Add a new method `force_checkout_login()` hooked to `template_redirect`.
+-   When a non-logged-in user navigates to the WooCommerce checkout page **and** their cart is not empty, immediately redirect them to the WooCommerce My Account page with a query parameter `?return_to=checkout`.
+-   This ensures the user sees our unified login/register form and, upon successful authentication, is redirected back to checkout.
+-   On the My Account page, detect `?return_to=checkout` and display a WooCommerce notice: **"Please log in or create an account to proceed to checkout."**
+
+---
+
+### 2. New Unified REST Endpoint
+
+#### [MODIFY] [rest/class-hwa-rest-controller.php](file:///d:/Z_Work/Sayan/acordell.com/hyper-web-auth/rest/class-hwa-rest-controller.php)
+
+-   **Add a new route**: `POST /wp-json/hyper-web-auth/v1/firebase-phone/auth/preflight`
+-   **Add a new route**: `POST /wp-json/hyper-web-auth/v1/firebase-phone/auth/complete`
+
+**Unified Preflight Logic** (`auth/preflight`):
+```text
+Input: phone
+Normalize phone → E.164
+Rate limit check
+
+IF phone exists in hwa_identities:
+    return { success: true, flow: "login" }
+ELSE:
+    return { success: true, flow: "register" }
+```
+The frontend stores the `flow` value. Both flows proceed to Firebase SMS OTP (Step 2). After OTP:
+- If `flow === "login"` → JS immediately calls `auth/complete` → user is logged in.
+- If `flow === "register"` → JS shows Step 3 (profile form) → user fills names → JS calls `auth/complete` with profile data.
+
+**Unified Complete Logic** (`auth/complete`):
+```text
+Input: phone, firebase_id_token, return_to, first_name (optional), last_name (optional), email (optional)
+Normalize phone
+Verify Firebase ID token server-side
+Extract Firebase UID + token phone
+Assert phone match
+
+IF phone identity exists → Login the linked user
+ELSE:
+    Require first_name + last_name (return error if missing)
+    If email provided → use it; else → auto-generate placeholder
+    Create WooCommerce customer with profile data → Create identity → Login
+
+return { success: true, redirect_url }
+```
+
+> [!IMPORTANT]
+> The existing separate login/register endpoints remain for backward compatibility. The new unified endpoints power the combined form.
+
+---
+
+### 3. New Unified Form Partial
+
+#### [NEW] [public/partials/unified-auth-form.php](file:///d:/Z_Work/Sayan/acordell.com/hyper-web-auth/public/partials/unified-auth-form.php)
+
+A standalone HTML block rendered on the My Account page via `woocommerce_before_customer_login_form`. The default WooCommerce login/register forms will be hidden via CSS (`u-columns` / `.col-1` / `.col-2`).
+
+**Step 1 UI** — Phone + Google (visible by default):
+```text
+┌────────────────────────────────────┐
+│  Login or Signup                   │
+│                                    │
+│  ┌──────┬────────────────────────┐ │
+│  │ +91  │ Mobile Number*         │ │
+│  └──────┴────────────────────────┘ │
+│  □ By continuing, I agree to the   │
+│    Terms of Use & Privacy Policy   │
+│  ┌────────────────────────────────┐│
+│  │         CONTINUE               ││
+│  └────────────────────────────────┘│
+│  ─────────── OR ───────────        │
+│  ┌────────────────────────────────┐│
+│  │   🔵 Continue with Google      ││
+│  └────────────────────────────────┘│
+│  [reCAPTCHA container]             │
+└────────────────────────────────────┘
+```
+
+**Step 2 UI** — OTP Verification (shown after SMS sent, for login AND register):
+```text
+┌────────────────────────────────────┐
+│  Verify with OTP                   │
+│  Sent to +91 98XXXXX890           │
+│  ┌───┐ ┌───┐ ┌───┐ ┌───┐ ┌───┐ ┌───┐│
+│  │   │ │   │ │   │ │   │ │   │ │   ││
+│  └───┘ └───┘ └───┘ └───┘ └───┘ └───┘│
+│  RESEND OTP (disabled for 60s)     │
+│  Timer: 00:59                      │
+│  ┌────────────────────────────────┐│
+│  │       VERIFY & PROCEED         ││
+│  └────────────────────────────────┘│
+└────────────────────────────────────┘
+```
+
+**Step 3 UI** — Profile Completion (shown ONLY for new registrations after OTP verified):
+```text
+┌────────────────────────────────────┐
+│  Complete Your Profile             │
+│                                    │
+│  ┌────────────┐ ┌────────────────┐ │
+│  │ First Name*│ │ Last Name*     │ │
+│  └────────────┘ └────────────────┘ │
+│  ┌────────────────────────────────┐│
+│  │ Email (optional)               ││
+│  └────────────────────────────────┘│
+│  (Providing email lets you link    │
+│   Google login later)              │
+│  ┌────────────────────────────────┐│
+│  │      CREATE ACCOUNT            ││
+│  └────────────────────────────────┘│
+└────────────────────────────────────┘
+```
+
+**Key UI Features**:
+-   **Country Code (Read-Only)**: A styled read-only `<span>` displaying the value from the plugin's **Default Country Code** setting (e.g., `+91`), shown inline before the phone input field. Not editable by the user.
+-   **OTP Digit Boxes**: 6 individual `<input maxlength="1">` fields that auto-advance focus on input. The JS concatenates them before submission.
+-   **60-Second Resend Timer**: A countdown timer that disables the "RESEND OTP" link for 60 seconds after SMS is sent. Uses `setInterval`.
+-   **Masked Phone Display**: In Step 2, display the phone number with middle digits masked (e.g., "Sent to +91 98XXXXX890").
+
+---
+
+### 4. JavaScript Refactoring
+
+#### [MODIFY] [public/js/hyper-web-auth-public.js](file:///d:/Z_Work/Sayan/acordell.com/hyper-web-auth/public/js/hyper-web-auth-public.js)
+
+Add a new `UnifiedAuthForm` module/section in the JS that:
+1.  On "CONTINUE" click → call **unified preflight** → store `flow` (`login` or `register`).
+2.  On preflight success → init Firebase reCAPTCHA → call `signInWithPhoneNumber()`.
+3.  On SMS sent → hide Step 1, show Step 2 → start 60s countdown timer.
+4.  On digit input → auto-advance focus → when all 6 filled, auto-submit.
+5.  On OTP verified → get Firebase ID token.
+    - If `flow === "login"` → call `auth/complete` immediately → redirect.
+    - If `flow === "register"` → hide Step 2, show Step 3 (profile form).
+6.  On Step 3 "CREATE ACCOUNT" click → call `auth/complete` with `first_name`, `last_name`, `email` + stored token → redirect.
+7.  On "RESEND OTP" click (after timer) → re-call `signInWithPhoneNumber()` → reset timer.
+8.  On "Continue with Google" click → redirect to `google/start?context=login&return_to=...`.
+
+---
+
+### 5. CSS Styling
+
+#### [MODIFY] [public/css/hyper-web-auth-public.css](file:///d:/Z_Work/Sayan/acordell.com/hyper-web-auth/public/css/hyper-web-auth-public.css)
+
+Add premium, Myntra-inspired styling:
+-   Clean card layout with subtle shadow.
+-   Inline country code + phone input (flexbox).
+-   Individual OTP digit boxes with border animation on focus.
+-   Animated countdown timer.
+-   Disabled state styling for the resend link during cooldown.
+-   The Google button styled consistently below the "OR" separator.
+
+---
+
+### 6. Customer Service Enhancement
+
+#### [MODIFY] [includes/class-hwa-customer-service.php](file:///d:/Z_Work/Sayan/acordell.com/hyper-web-auth/includes/class-hwa-customer-service.php)
+
+-   **Add new method**: `create_customer_from_phone( $phone_e164, $first_name, $last_name, $email = '' )`.
+    -   If `$email` is empty → auto-generate placeholder: `phone.{hash}@{domain}`.
+    -   Auto-generates username: `user_{last6digits}` with uniqueness suffix.
+    -   Sets `first_name`, `last_name`, `display_name`, and `nickname`.
+-   **Enhance** `create_customer_from_google_profile()`: Explicitly set `nickname` and `display_name` from Google `name` claim.
+
+---
+
+### 7. Hook Registration
+
+#### [MODIFY] [includes/class-hyper-web-auth.php](file:///d:/Z_Work/Sayan/acordell.com/hyper-web-auth/includes/class-hyper-web-auth.php)
+
+-   In `define_public_hooks()`, add:
+    -   `template_redirect` → `force_checkout_login` (for the forced checkout redirect).
+    -   `woocommerce_before_customer_login_form` → `render_unified_auth_form` (to inject the unified form and hide WooCommerce's default forms via CSS).
+
+---
+
+## Verification Plan
+
+### Manual Verification
+1.  **Forced Checkout**: Add a product to cart while logged out. Navigate to checkout. Verify you are redirected to My Account with the unified form. After login, verify you land back on checkout with your cart intact.
+2.  **Unified Phone Flow (Existing User)**: Enter an existing phone number. Verify preflight returns `flow: login`. Complete OTP. Verify you are logged in.
+3.  **Unified Phone Flow (New User)**: Enter a new phone number. Verify preflight returns `flow: register`. Complete OTP. Verify a new WooCommerce customer is created with auto-generated username/email. Verify you are logged in.
+4.  **OTP Digit Boxes**: Verify each digit box auto-advances focus. Verify paste works. Verify backspace works.
+5.  **60s Resend Timer**: Verify the "RESEND OTP" link is disabled for 60 seconds. Verify the countdown displays correctly. Verify clicking after expiry re-sends the SMS.
+6.  **Google Flow**: Click "Continue with Google". Verify successful login redirects to checkout (if `return_to` was checkout).
+7.  **Auto-Profile (Google)**: Register a new Google user. Verify their WP profile has first name, last name, nickname, display name, and username all correctly populated from the Google account.
+8.  **Auto-Profile (Phone)**: Register a new phone user. Verify their WP profile has username like `user_543210`, placeholder email, and blank name fields.
+
+## Design Decisions (Confirmed)
+
+- **WooCommerce default forms**: Hidden via CSS. Only our unified form is visible on My Account.
+- **Checkout redirect notice**: A WooCommerce notice will display when redirected from checkout.
+- **3-Step form**: Step 1 (phone/Google) → Step 2 (OTP) → Step 3 (profile, register-only). Existing separate endpoints remain unchanged.
