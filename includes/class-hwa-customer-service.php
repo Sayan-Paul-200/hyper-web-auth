@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * Service for WooCommerce customer management.
  *
@@ -35,6 +39,29 @@ class HWA_Customer_Service {
 	}
 
 	/**
+	 * Generates a unique WordPress username from a base string.
+	 *
+	 * @since  1.1.0
+	 * @param  string $base Base username string.
+	 * @return string Unique sanitized username.
+	 */
+	private function generate_unique_username( $base ) {
+		$base_username = sanitize_user( (string) $base, true );
+		if ( empty( $base_username ) ) {
+			$base_username = 'customer_' . wp_generate_password( 6, false, false );
+		}
+
+		$username = $base_username;
+		$counter  = 1;
+		while ( username_exists( $username ) ) {
+			$username = $base_username . $counter;
+			$counter++;
+		}
+
+		return $username;
+	}
+
+	/**
 	 * Creates a new WooCommerce customer using data from a Google profile.
 	 *
 	 * @since  1.0.0
@@ -42,17 +69,17 @@ class HWA_Customer_Service {
 	 * @return int|WP_Error The newly created user ID, or WP_Error on failure.
 	 */
 	public function create_customer_from_google_profile( $google_profile ) {
-		$email = sanitize_email( $google_profile['email'] );
+		$email = sanitize_email( $google_profile['email'] ?? '' );
 		
-		if ( empty( $email ) ) {
-			return new WP_Error( 'missing_email', __( 'Cannot create customer without an email address.', 'hyper-web-auth' ) );
+		if ( empty( $email ) || ! is_email( $email ) ) {
+			return new WP_Error( 'missing_email', __( 'Cannot create customer without a valid email address.', 'hyper-web-auth' ) );
 		}
 
 		// Generate a strong, highly secure random password.
 		$password = wp_generate_password( 32, true, true );
 		
-		// Derive username from email prefix, WooCommerce handles uniqueness internally if needed.
-		$username = sanitize_user( current( explode( '@', $email ) ), true );
+		// Derive unique username from email prefix.
+		$username = $this->generate_unique_username( current( explode( '@', $email ) ) );
 
 		// Hook into WooCommerce's native customer creation to ensure roles and metadata are set properly.
 		$user_id = wc_create_new_customer( $email, $username, $password );
@@ -122,8 +149,8 @@ class HWA_Customer_Service {
 	public function create_customer( $email, $first_name, $last_name ) {
 		$email = sanitize_email( $email );
 
-		if ( empty( $email ) ) {
-			return new WP_Error( 'missing_email', __( 'Cannot create customer without an email address.', 'hyper-web-auth' ) );
+		if ( empty( $email ) || ! is_email( $email ) ) {
+			return new WP_Error( 'missing_email', __( 'Cannot create customer without a valid email address.', 'hyper-web-auth' ) );
 		}
 
 		// Generate a strong random password (user logs in via phone, never needs this).
@@ -131,22 +158,16 @@ class HWA_Customer_Service {
 
 		// Derive a human-readable username from the customer's name.
 		// e.g. "Sayan Paul" → "sayan.paul". Falls back to email prefix if name is empty.
-		$first = sanitize_text_field( $first_name );
-		$last  = sanitize_text_field( $last_name );
+		$first = mb_substr( sanitize_text_field( $first_name ), 0, 100 );
+		$last  = mb_substr( sanitize_text_field( $last_name ), 0, 100 );
 
 		if ( ! empty( $first ) && ! empty( $last ) ) {
-			$base_username = sanitize_user( strtolower( $first . '.' . $last ), true );
+			$base = strtolower( $first . '.' . $last );
 		} else {
-			$base_username = sanitize_user( current( explode( '@', $email ) ), true );
+			$base = current( explode( '@', $email ) );
 		}
 
-		// Ensure uniqueness — append a number if the username already exists.
-		$username = $base_username;
-		$counter  = 1;
-		while ( username_exists( $username ) ) {
-			$username = $base_username . $counter;
-			$counter++;
-		}
+		$username = $this->generate_unique_username( $base );
 
 		$user_id = wc_create_new_customer( $email, $username, $password );
 
@@ -200,21 +221,8 @@ class HWA_Customer_Service {
 
 		// Derive a human-readable username from the user's email
 		$digits_only = preg_replace( '/[^0-9]/', '', $phone_e164 );
-
-		// Email is always provided now — use the prefix (e.g. "sayanpaul666.ap" from "sayanpaul666.ap@gmail.com")
-		$base_username = sanitize_user( explode( '@', $email )[0], true );
-
-		// Fallback if derived username is empty
-		if ( empty( $base_username ) ) {
-			$base_username = sanitize_user( 'user_' . substr( $digits_only, -6 ), true );
-		}
-
-		$username = $base_username;
-		$counter  = 1;
-		while ( username_exists( $username ) ) {
-			$username = $base_username . $counter;
-			$counter++;
-		}
+		$email_prefix = current( explode( '@', $email ) );
+		$username     = $this->generate_unique_username( ! empty( $email_prefix ) ? $email_prefix : 'user_' . substr( $digits_only, -6 ) );
 
 		$user_id = wc_create_new_customer( $email, $username, $password );
 
@@ -222,8 +230,8 @@ class HWA_Customer_Service {
 			return $user_id;
 		}
 
-		$first        = sanitize_text_field( $first_name );
-		$last         = sanitize_text_field( $last_name );
+		$first        = mb_substr( sanitize_text_field( $first_name ), 0, 100 );
+		$last         = mb_substr( sanitize_text_field( $last_name ), 0, 100 );
 		$display_name = trim( $first . ' ' . $last );
 
 		$user_data = array(

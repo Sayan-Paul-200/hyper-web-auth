@@ -15,6 +15,10 @@
  * @subpackage Hyper_Web_Auth/public/partials
  */
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 ?>
 
 <div class="hwa-phone-auth-container hwa-phone-login">
@@ -25,10 +29,13 @@
 
 		<!-- Step 1: Request SMS -->
 		<div id="hwa-phone-login-step-1">
-			<p class="woocommerce-form-row woocommerce-form-row--wide form-row form-row-wide">
+			<div class="woocommerce-form-row woocommerce-form-row--wide form-row form-row-wide">
 				<label for="hwa_login_phone"><?php esc_html_e( 'Phone number', 'hyper-web-auth' ); ?>&nbsp;<span class="required">*</span></label>
-				<input type="tel" class="woocommerce-Input woocommerce-Input--text input-text" name="hwa_login_phone" id="hwa_login_phone" placeholder="+1234567890" />
-			</p>
+				<div class="hwa-phone-input-group">
+					<span class="hwa-country-code"><?php echo esc_html( HWA_Settings::get_setting( 'firebase_default_country_code', '+91' ) ); ?></span>
+					<input type="tel" class="woocommerce-Input woocommerce-Input--text input-text hwa-indian-phone-input" name="hwa_login_phone" id="hwa_login_phone" inputmode="numeric" maxlength="16" pattern="[0-9]{10}" autocomplete="tel-national" placeholder="<?php esc_attr_e( '10-digit Mobile Number', 'hyper-web-auth' ); ?>" />
+				</div>
+			</div>
 
 			<?php 
 			$consent = HWA_Settings::get_setting( 'firebase_consent_text' );
@@ -47,7 +54,7 @@
 		<div id="hwa-phone-login-step-2" class="hwa-hidden">
 			<p class="woocommerce-form-row woocommerce-form-row--wide form-row form-row-wide">
 				<label for="hwa_login_otp"><?php esc_html_e( 'Verification Code', 'hyper-web-auth' ); ?>&nbsp;<span class="required">*</span></label>
-				<input type="text" class="woocommerce-Input woocommerce-Input--text input-text" name="hwa_login_otp" id="hwa_login_otp" placeholder="123456" />
+				<input type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" class="woocommerce-Input woocommerce-Input--text input-text hwa-otp-single-input" name="hwa_login_otp" id="hwa_login_otp" autocomplete="one-time-code" placeholder="123456" />
 				<small class="hwa-help-text"><?php esc_html_e( 'Enter the 6-digit code sent to your phone.', 'hyper-web-auth' ); ?></small>
 			</p>
 			<p class="form-row">

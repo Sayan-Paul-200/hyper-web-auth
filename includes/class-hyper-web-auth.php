@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * The file that defines the core plugin class
  *
@@ -353,8 +357,10 @@ class Hyper_Web_Auth {
 		$this->loader->add_action( 'woocommerce_login_form_end', $plugin_public, 'render_google_login_button' );
 		$this->loader->add_action( 'woocommerce_register_form_end', $plugin_public, 'render_google_register_button' );
 
-		// Forced Checkout Redirect
+		// Direct & Forced Checkout Redirect (wp_loaded priority 10 runs before WC add_to_cart_action at 20)
+		$this->loader->add_action( 'wp_loaded', $plugin_public, 'intercept_direct_checkout_login', 10 );
 		$this->loader->add_action( 'template_redirect', $plugin_public, 'force_checkout_login' );
+		$this->loader->add_filter( 'wc_add_to_cart_message_html', $plugin_public, 'suppress_cart_notice_on_checkout' );
 
 		// WooCommerce Frontend Hooks for Unified Phone Forms
 		$this->loader->add_action( 'woocommerce_before_customer_login_form', $plugin_public, 'render_unified_auth_form' );

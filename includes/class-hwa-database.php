@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * Database installation and management functionality.
  *
@@ -143,16 +147,19 @@ CREATE TABLE {$wpdb->prefix}hwa_auth_logs (
 		$ip_hash    = HWA_Security::hash_ip( $ip );
 
 		$data = array(
-			'user_id'    => $user_id ? (int) $user_id : null,
 			'provider'   => sanitize_key( $provider ),
 			'event_type' => sanitize_key( $event_type ),
 			'status'     => sanitize_key( $status ),
 			'ip_hash'    => $ip_hash,
 			'message'    => sanitize_text_field( $message ),
-			'created_at' => gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) ),
+			'created_at' => gmdate( 'Y-m-d H:i:s', time() ),
 		);
+		$format = array( '%s', '%s', '%s', '%s', '%s', '%s' );
 
-		$format = array( '%d', '%s', '%s', '%s', '%s', '%s', '%s' );
+		if ( ! empty( $user_id ) ) {
+			$data['user_id'] = (int) $user_id;
+			$format[]        = '%d';
+		}
 
 		return $wpdb->insert( $table_name, $data, $format );
 	}
@@ -175,8 +182,8 @@ CREATE TABLE {$wpdb->prefix}hwa_auth_logs (
 
 		$table_name = $wpdb->prefix . 'hwa_auth_logs';
 
-		// Calculate the cutoff date
-		$cutoff_time = current_time( 'timestamp' ) - ( $retention_days * DAY_IN_SECONDS );
+		// Calculate the cutoff date in UTC
+		$cutoff_time = time() - ( $retention_days * DAY_IN_SECONDS );
 		$cutoff_sql  = gmdate( 'Y-m-d H:i:s', $cutoff_time );
 
 		$query = $wpdb->prepare(

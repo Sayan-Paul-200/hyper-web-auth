@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * Settings functionality of the plugin.
  *
@@ -194,6 +198,10 @@ class HWA_Settings {
 	 * @since  1.0.0
 	 */
 	public function save_settings() {
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+
 		$settings = get_option( self::OPTION_KEY, array() );
 		if ( ! is_array( $settings ) ) {
 			$settings = array();
@@ -218,8 +226,19 @@ class HWA_Settings {
 				$settings[ $key ] = isset( $_POST[ $id ] ) ? 'yes' : 'no';
 			} elseif ( isset( $_POST[ $id ] ) ) {
 				$val = wp_unslash( $_POST[ $id ] );
-				// Basic sanitization based on type.
-				if ( 'text' === $field['type'] || 'password' === $field['type'] ) {
+				if ( 'hwa_audit_log_retention_days' === $id ) {
+					$settings[ $key ] = (string) absint( $val );
+				} elseif ( 'hwa_firebase_recaptcha_mode' === $id ) {
+					$settings[ $key ] = in_array( $val, array( 'invisible', 'normal' ), true ) ? $val : 'invisible';
+				} elseif ( 'hwa_firebase_default_country_code' === $id ) {
+					$code = preg_replace( '/[^+\d]/', '', (string) $val );
+					if ( '' === $code ) {
+						$code = '+91';
+					} elseif ( strpos( $code, '+' ) !== 0 ) {
+						$code = '+' . $code;
+					}
+					$settings[ $key ] = preg_match( '/^\+\d{1,4}$/', $code ) ? $code : '+91';
+				} elseif ( 'text' === $field['type'] || 'password' === $field['type'] ) {
 					$settings[ $key ] = sanitize_text_field( $val );
 				} else {
 					$settings[ $key ] = wc_clean( $val );

@@ -24,13 +24,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 <div id="hwa-unified-auth-container" class="hwa-unified-auth-wrapper">
 	
+	<div id="hwa-unified-error" class="woocommerce-error hwa-hidden" role="alert" style="margin-bottom: 16px;"></div>
+
 	<!-- STEP 1: Phone & Google -->
 	<div id="hwa-step-1-phone" class="hwa-auth-step hwa-active">
 		<h3 style="margin-top: 0;"><?php esc_html_e( 'Login or Signup', 'hyper-web-auth' ); ?></h3>
 		
 		<div class="hwa-phone-input-group">
 			<span class="hwa-country-code"><?php echo esc_html( HWA_Settings::get_setting( 'firebase_default_country_code', '+91' ) ); ?></span>
-			<input type="tel" id="hwa-unified-phone" placeholder="<?php esc_attr_e( 'Mobile Number*', 'hyper-web-auth' ); ?>" autocomplete="tel-national">
+			<input type="tel" id="hwa-unified-phone" class="hwa-indian-phone-input" inputmode="numeric" maxlength="16" pattern="[0-9]{10}" placeholder="<?php esc_attr_e( '10-digit Mobile Number*', 'hyper-web-auth' ); ?>" autocomplete="tel-national">
 		</div>
 		
 		<p style="font-size: 0.85em; color: #64748b; margin-bottom: 1.5em;">
@@ -58,15 +60,18 @@ if ( ! defined( 'ABSPATH' ) ) {
 		<h3 style="margin-top: 0;"><?php esc_html_e( 'Verify with OTP', 'hyper-web-auth' ); ?></h3>
 		<p style="color: #64748b; margin-bottom: 1.5em;">
 			<?php esc_html_e( 'Sent to', 'hyper-web-auth' ); ?> <strong id="hwa-masked-phone-display"></strong>
+			<button type="button" class="hwa-btn-back-to-phone" style="background: none; border: none; color: #2563eb; padding: 0; margin-left: 8px; cursor: pointer; text-decoration: underline; font-size: 0.9em;">
+				<?php esc_html_e( 'Change', 'hyper-web-auth' ); ?>
+			</button>
 		</p>
 		
 		<div class="hwa-otp-boxes">
-			<input type="text" class="hwa-otp-digit" maxlength="1" pattern="\d*" data-index="0" autocomplete="one-time-code">
-			<input type="text" class="hwa-otp-digit" maxlength="1" pattern="\d*" data-index="1">
-			<input type="text" class="hwa-otp-digit" maxlength="1" pattern="\d*" data-index="2">
-			<input type="text" class="hwa-otp-digit" maxlength="1" pattern="\d*" data-index="3">
-			<input type="text" class="hwa-otp-digit" maxlength="1" pattern="\d*" data-index="4">
-			<input type="text" class="hwa-otp-digit" maxlength="1" pattern="\d*" data-index="5">
+			<input type="text" inputmode="numeric" class="hwa-otp-digit" maxlength="6" pattern="[0-9]*" data-index="0" autocomplete="one-time-code" aria-label="<?php esc_attr_e( 'OTP digit 1', 'hyper-web-auth' ); ?>">
+			<input type="text" inputmode="numeric" class="hwa-otp-digit" maxlength="1" pattern="[0-9]*" data-index="1" aria-label="<?php esc_attr_e( 'OTP digit 2', 'hyper-web-auth' ); ?>">
+			<input type="text" inputmode="numeric" class="hwa-otp-digit" maxlength="1" pattern="[0-9]*" data-index="2" aria-label="<?php esc_attr_e( 'OTP digit 3', 'hyper-web-auth' ); ?>">
+			<input type="text" inputmode="numeric" class="hwa-otp-digit" maxlength="1" pattern="[0-9]*" data-index="3" aria-label="<?php esc_attr_e( 'OTP digit 4', 'hyper-web-auth' ); ?>">
+			<input type="text" inputmode="numeric" class="hwa-otp-digit" maxlength="1" pattern="[0-9]*" data-index="4" aria-label="<?php esc_attr_e( 'OTP digit 5', 'hyper-web-auth' ); ?>">
+			<input type="text" inputmode="numeric" class="hwa-otp-digit" maxlength="1" pattern="[0-9]*" data-index="5" aria-label="<?php esc_attr_e( 'OTP digit 6', 'hyper-web-auth' ); ?>">
 		</div>
 		
 		<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5em; font-size: 0.9em;">
@@ -112,6 +117,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 		<button type="button" id="hwa-btn-unified-create" class="button hwa-btn-full-width" style="width: 100%;">
 			<?php esc_html_e( 'CREATE ACCOUNT', 'hyper-web-auth' ); ?>
 		</button>
+		<p style="text-align: center; margin-top: 8px; margin-bottom: 0;">
+			<button type="button" class="hwa-btn-back-to-phone" style="background: none; border: none; color: #64748b; padding: 0; cursor: pointer; text-decoration: underline; font-size: 0.9em;">
+				<?php esc_html_e( 'Use a different mobile number', 'hyper-web-auth' ); ?>
+			</button>
+		</p>
 	</div>
 
 </div>

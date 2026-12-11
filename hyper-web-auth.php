@@ -19,7 +19,7 @@
  * Requires at least: 6.0
  * Requires PHP:      8.0
  * Requires Plugins:  woocommerce
- * Version:           1.0.0
+ * Version:           1.1.1
  * Author:            Sayan Paul
  * Author URI:        https://github.com/Sayan-Paul-200/
  * License:           GPL-2.0+
@@ -42,7 +42,7 @@ if ( ! defined( 'WPINC' ) ) {
  * HYPER_WEB_AUTH_URL      — Plugin root directory URL (trailing slash).
  * HYPER_WEB_AUTH_BASENAME — Plugin basename for hooks (e.g. hyper-web-auth/hyper-web-auth.php).
  */
-define( 'HYPER_WEB_AUTH_VERSION', '1.0.0' );
+define( 'HYPER_WEB_AUTH_VERSION', '1.1.1' );
 define( 'HYPER_WEB_AUTH_FILE', __FILE__ );
 define( 'HYPER_WEB_AUTH_PATH', plugin_dir_path( __FILE__ ) );
 define( 'HYPER_WEB_AUTH_URL', plugin_dir_url( __FILE__ ) );

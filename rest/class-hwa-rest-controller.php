@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * REST API Controller for Hyper Web Auth.
  *
@@ -87,7 +91,19 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			array(
 				'methods'             => WP_REST_Server::READABLE,
 				'callback'            => array( $this, 'google_start' ),
-				'permission_callback' => '__return_true', // Public route
+				'permission_callback' => '__return_true', // Public route; link_google enforces login inside callback
+				'args'                => array(
+					'context'   => array(
+						'type'              => 'string',
+						'default'           => 'login',
+						'sanitize_callback' => 'sanitize_key',
+					),
+					'return_to' => array(
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+				),
 			)
 		);
 
@@ -98,8 +114,28 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			array(
 				'methods'             => WP_REST_Server::READABLE,
 				'callback'            => array( $this, 'google_callback' ),
-				'permission_callback' => '__return_true', // Public route
+				'permission_callback' => '__return_true', // Public OAuth callback; validated via state & CSRF cookie
 			)
+		);
+
+		$phone_arg = array(
+			'required'          => true,
+			'type'              => 'string',
+			'sanitize_callback' => 'sanitize_text_field',
+			'validate_callback' => array( $this, 'validate_phone_param' ),
+		);
+
+		$token_arg = array(
+			'required'          => true,
+			'type'              => 'string',
+			'validate_callback' => array( $this, 'validate_token_param' ),
+		);
+
+		$return_to_arg = array(
+			'required'          => false,
+			'type'              => 'string',
+			'default'           => '',
+			'sanitize_callback' => 'sanitize_text_field',
 		);
 
 		// --- Firebase Phone Routes ---
@@ -111,7 +147,10 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'firebase_phone_login_preflight' ),
-				'permission_callback' => '__return_true', // Public route
+				'permission_callback' => '__return_true', // Public route; rate-limited
+				'args'                => array(
+					'phone' => $phone_arg,
+				),
 			)
 		);
 
@@ -122,7 +161,12 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'firebase_phone_login_complete' ),
-				'permission_callback' => '__return_true', // Public route
+				'permission_callback' => '__return_true', // Public route; verified via Firebase JWT
+				'args'                => array(
+					'phone'             => $phone_arg,
+					'firebase_id_token' => $token_arg,
+					'return_to'         => $return_to_arg,
+				),
 			)
 		);
 
@@ -133,7 +177,10 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'firebase_phone_register_preflight' ),
-				'permission_callback' => '__return_true', // Public route
+				'permission_callback' => '__return_true', // Public route; rate-limited
+				'args'                => array(
+					'phone' => $phone_arg,
+				),
 			)
 		);
 
@@ -144,7 +191,28 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'firebase_phone_register_complete' ),
-				'permission_callback' => '__return_true', // Public route
+				'permission_callback' => '__return_true', // Public route; verified via Firebase JWT
+				'args'                => array(
+					'phone'             => $phone_arg,
+					'firebase_id_token' => $token_arg,
+					'first_name'        => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'last_name'         => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'email'             => array(
+						'required'          => false,
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_email',
+					),
+					'return_to'         => $return_to_arg,
+				),
 			)
 		);
 
@@ -157,7 +225,10 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'firebase_phone_auth_preflight' ),
-				'permission_callback' => '__return_true', // Public route
+				'permission_callback' => '__return_true', // Public route; rate-limited
+				'args'                => array(
+					'phone' => $phone_arg,
+				),
 			)
 		);
 
@@ -168,7 +239,30 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'firebase_phone_auth_complete' ),
-				'permission_callback' => '__return_true', // Public route
+				'permission_callback' => '__return_true', // Public route; verified via Firebase JWT
+				'args'                => array(
+					'phone'             => $phone_arg,
+					'firebase_id_token' => $token_arg,
+					'first_name'        => array(
+						'required'          => false,
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'last_name'         => array(
+						'required'          => false,
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'email'             => array(
+						'required'          => false,
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_email',
+					),
+					'return_to'         => $return_to_arg,
+				),
 			)
 		);
 
@@ -179,7 +273,10 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'firebase_phone_link_preflight' ),
-				'permission_callback' => 'is_user_logged_in', // Must be logged in
+				'permission_callback' => 'is_user_logged_in', // Must be logged in + valid WP REST nonce
+				'args'                => array(
+					'phone' => $phone_arg,
+				),
 			)
 		);
 
@@ -190,7 +287,11 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'firebase_phone_link_complete' ),
-				'permission_callback' => 'is_user_logged_in', // Must be logged in
+				'permission_callback' => 'is_user_logged_in', // Must be logged in + valid WP REST nonce
+				'args'                => array(
+					'phone'             => $phone_arg,
+					'firebase_id_token' => $token_arg,
+				),
 			)
 		);
 
@@ -201,9 +302,50 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'unlink_identity' ),
-				'permission_callback' => 'is_user_logged_in', // Must be logged in
+				'permission_callback' => 'is_user_logged_in', // Must be logged in + valid WP REST nonce
+				'args'                => array(
+					'provider' => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_key',
+					),
+				),
 			)
 		);
+	}
+
+	/**
+	 * Validates that the phone REST parameter is a clean string within bounds.
+	 *
+	 * @since  1.1.0
+	 * @param  mixed $value
+	 * @return bool
+	 */
+	public function validate_phone_param( $value ) {
+		if ( ! is_string( $value ) ) {
+			return false;
+		}
+		$trimmed = trim( $value );
+		if ( '' === $trimmed || strlen( $trimmed ) > 20 ) {
+			return false;
+		}
+		$normalized = HWA_Security::normalize_phone( $trimmed );
+		return HWA_Security::is_valid_phone( $normalized );
+	}
+
+	/**
+	 * Validates that the Firebase ID token parameter is a bounded JWT string.
+	 *
+	 * @since  1.1.0
+	 * @param  mixed $value
+	 * @return bool
+	 */
+	public function validate_token_param( $value ) {
+		if ( ! is_string( $value ) ) {
+			return false;
+		}
+		$len = strlen( $value );
+		return $len >= 20 && $len <= 8192;
 	}
 
 	/**
@@ -236,7 +378,26 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			$user_id = get_current_user_id();
 		}
 
-		$auth_url = $this->google_service->get_authorization_url( $context, $return_to, $user_id );
+		// Bind OAuth state to an HttpOnly cookie to mitigate Login/Link CSRF.
+		$raw_nonce  = HWA_Security::generate_state_hash();
+		$nonce_hash = hash( 'sha256', $raw_nonce );
+
+		if ( ! headers_sent() ) {
+			setcookie(
+				'hwa_oauth_nonce',
+				$raw_nonce,
+				array(
+					'expires'  => time() + 600,
+					'path'     => COOKIEPATH ? COOKIEPATH : '/',
+					'domain'   => COOKIE_DOMAIN,
+					'secure'   => is_ssl(),
+					'httponly' => true,
+					'samesite' => 'Lax',
+				)
+			);
+		}
+
+		$auth_url = $this->google_service->get_authorization_url( $context, $return_to, $user_id, $nonce_hash );
 
 		if ( is_wp_error( $auth_url ) ) {
 			return $auth_url;
@@ -256,62 +417,96 @@ class HWA_REST_Controller extends WP_REST_Controller {
 	}
 
 	/**
+	 * Logs debug messages only when debug_logging is enabled.
+	 *
+	 * @since 1.1.0
+	 * @param string $message
+	 */
+	private function debug_log( $message ) {
+		if ( 'yes' === HWA_Settings::get_setting( 'debug_logging' ) ) {
+			error_log( '[HWA] ' . $message );
+		}
+	}
+
+	/**
 	 * Handles the Google OAuth callback and executes the Phase 1.9 Flow Rules.
 	 *
 	 * @since 1.0.0
 	 * @param WP_REST_Request $request
 	 */
 	public function google_callback( $request ) {
-		error_log( '[HWA] google_callback ENTERED' );
+		$this->debug_log( 'google_callback ENTERED' );
 
 		try {
-			$code  = $request->get_param( 'code' );
-			$state = $request->get_param( 'state' );
-			$error = $request->get_param( 'error' );
-			$ip    = HWA_Security::get_client_ip();
+			$code      = $request->get_param( 'code' );
+			$state     = $request->get_param( 'state' );
+			$error     = $request->get_param( 'error' );
+			$ip        = HWA_Security::get_client_ip();
+			$raw_nonce = isset( $_COOKIE['hwa_oauth_nonce'] ) && is_string( $_COOKIE['hwa_oauth_nonce'] )
+				? sanitize_text_field( wp_unslash( $_COOKIE['hwa_oauth_nonce'] ) )
+				: '';
 
-			error_log( '[HWA] code=' . ( $code ? 'present' : 'MISSING' ) . ' state=' . ( $state ? 'present' : 'MISSING' ) . ' error=' . ( $error ?: 'none' ) );
+			// Clear the one-time CSRF binding cookie immediately.
+			if ( ! headers_sent() ) {
+				setcookie(
+					'hwa_oauth_nonce',
+					'',
+					array(
+						'expires'  => time() - 3600,
+						'path'     => COOKIEPATH ? COOKIEPATH : '/',
+						'domain'   => COOKIE_DOMAIN,
+						'secure'   => is_ssl(),
+						'httponly' => true,
+						'samesite' => 'Lax',
+					)
+				);
+			}
+
+			$this->debug_log( 'code=' . ( $code ? 'present' : 'MISSING' ) . ' state=' . ( $state ? 'present' : 'MISSING' ) . ' error=' . ( $error ?: 'none' ) );
 
 			if ( ! empty( $error ) ) {
-				error_log( '[HWA] Google returned error: ' . $error );
-				HWA_Database::log_auth_event( null, 'google', 'login_failed', 'failed', $ip, 'Google returned error: ' . $error );
+				HWA_Database::log_auth_event( null, 'google', 'login_failed', 'failed', $ip, 'Google returned error: ' . sanitize_text_field( $error ) );
 				return $this->redirect_with_error( __( 'Google login was cancelled or failed.', 'hyper-web-auth' ) );
 			}
 
 			if ( empty( $code ) || empty( $state ) ) {
-				error_log( '[HWA] Missing code or state' );
 				HWA_Database::log_auth_event( null, 'google', 'login_failed', 'failed', $ip, 'Missing code or state.' );
 				return $this->redirect_with_error( __( 'Invalid response from Google.', 'hyper-web-auth' ) );
 			}
 
-			$callback_data = $this->google_service->handle_callback( $code, $state );
+			$callback_data = $this->google_service->handle_callback( $code, $state, $raw_nonce );
 
 			if ( is_wp_error( $callback_data ) ) {
-				error_log( '[HWA] handle_callback error: ' . $callback_data->get_error_message() );
+				$this->debug_log( 'handle_callback error: ' . $callback_data->get_error_message() );
 				HWA_Database::log_auth_event( null, 'google', 'login_failed', 'failed', $ip, $callback_data->get_error_message() );
 				return $this->redirect_with_error( $callback_data->get_error_message() );
 			}
 
 			$profile    = $callback_data['profile'];
 			$state_data = $callback_data['context'];
+			$preserved_return_to = ! empty( $state_data['return_to'] ) ? $state_data['return_to'] : '';
 
-			error_log( '[HWA] Profile email: ' . $profile['email'] . ' | Context: ' . $state_data['context'] );
+			$this->debug_log( 'Profile email: ' . HWA_Security::mask_email( $profile['email'] ) . ' | Context: ' . $state_data['context'] );
 
 			// Resolve User (Phase 1.9 Flow Rules)
 			$user_id = $this->resolve_user_from_profile( $profile, $state_data );
 
 			if ( is_wp_error( $user_id ) ) {
-				error_log( '[HWA] resolve_user_from_profile error: ' . $user_id->get_error_message() );
+				$this->debug_log( 'resolve_user_from_profile error: ' . $user_id->get_error_message() );
 				HWA_Database::log_auth_event( null, 'google', 'login_failed', 'failed', $ip, $user_id->get_error_message() );
-				return $this->redirect_with_error( $user_id->get_error_message() );
+				$error_dest = wc_get_page_permalink( 'myaccount' );
+				if ( ! empty( $preserved_return_to ) && 'link_google' !== $state_data['context'] ) {
+					$error_dest = add_query_arg( 'return_to', rawurlencode( $preserved_return_to ), $error_dest );
+				} elseif ( 'link_google' === $state_data['context'] && ! empty( $preserved_return_to ) ) {
+					$error_dest = $preserved_return_to;
+				}
+				return $this->redirect_with_error( $user_id->get_error_message(), $error_dest );
 			}
 
-			error_log( '[HWA] Resolved user_id: ' . $user_id );
+			$this->debug_log( 'Resolved user_id: ' . $user_id );
 
 			// Set authentication cookies to log the user in.
 			$this->customer_service->login_customer( $user_id );
-			
-			error_log( '[HWA] login_customer called for user_id: ' . $user_id );
 			
 			// Log success
 			HWA_Database::log_auth_event( $user_id, 'google', 'login_success', 'success', $ip, 'Google OAuth flow completed.' );
@@ -329,16 +524,13 @@ class HWA_REST_Controller extends WP_REST_Controller {
 				$redirect_url = HWA_Security::safe_redirect_url( $state_data['return_to'], $redirect_url );
 			}
 
-			error_log( '[HWA] Redirecting to: ' . $redirect_url );
-
 			// Use nocache_headers to prevent caching of the redirect.
 			nocache_headers();
 			wp_safe_redirect( $redirect_url );
 			exit;
 
 		} catch ( \Throwable $e ) {
-			error_log( '[HWA] UNCAUGHT EXCEPTION in google_callback: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine() );
-			error_log( '[HWA] Stack trace: ' . $e->getTraceAsString() );
+			$this->debug_log( 'UNCAUGHT EXCEPTION in google_callback: ' . $e->getMessage() );
 			return $this->redirect_with_error( __( 'An unexpected error occurred during authentication.', 'hyper-web-auth' ) );
 		}
 	}
@@ -355,14 +547,20 @@ class HWA_REST_Controller extends WP_REST_Controller {
 
 		// Context: link_google
 		if ( 'link_google' === $context ) {
-			$current_user_id = $state_data['user_id'];
+			$current_user_id = (int) $state_data['user_id'];
 			if ( ! $current_user_id ) {
 				return new WP_Error( 'invalid_link', __( 'Invalid linking context. You must be logged in.', 'hyper-web-auth' ) );
 			}
 
+			// If a session is active, ensure it belongs to the same user who initiated linking.
+			$active_user_id = get_current_user_id();
+			if ( $active_user_id && $active_user_id !== $current_user_id ) {
+				return new WP_Error( 'invalid_link', __( 'Session mismatch during account linking. Please try again.', 'hyper-web-auth' ) );
+			}
+
 			// Check if this Google sub is already linked to someone else
 			$existing = $this->identity_repo->find_google_identity( $profile['sub'] );
-			if ( $existing && (int) $existing->user_id !== (int) $current_user_id ) {
+			if ( $existing && (int) $existing->user_id !== $current_user_id ) {
 				return new WP_Error( 'already_linked', __( 'This Google account is already linked to another user.', 'hyper-web-auth' ) );
 			}
 
@@ -378,6 +576,10 @@ class HWA_REST_Controller extends WP_REST_Controller {
 
 		// Case A: Google sub already exists in hwa_identities -> Login linked user.
 		if ( $identity ) {
+			if ( isset( $identity->status ) && 'active' !== $identity->status ) {
+				return new WP_Error( 'identity_disabled', __( 'This login method has been disabled.', 'hyper-web-auth' ) );
+			}
+
 			// Ensure the WordPress user actually still exists (in case it was deleted manually via WP Admin).
 			$user_exists = get_userdata( (int) $identity->user_id );
 			if ( $user_exists ) {
@@ -448,6 +650,7 @@ class HWA_REST_Controller extends WP_REST_Controller {
 		if ( empty( $return_to ) ) {
 			$return_to = wc_get_page_permalink( 'myaccount' );
 		}
+		$return_to = HWA_Security::safe_redirect_url( $return_to );
 
 		// Initialize the WooCommerce session if it doesn't exist, to safely use wc_add_notice.
 		// WC()->session might be null in REST API requests.
@@ -456,18 +659,17 @@ class HWA_REST_Controller extends WP_REST_Controller {
 				WC()->session = new WC_Session_Handler();
 				WC()->session->init();
 			}
-			wc_add_notice( $message, 'error' );
+			wc_add_notice( esc_html( $message ), 'error' );
 		}
 
-		// Fallback to URL parameters if notice doesn't stick
-		// Encode the message in base64 so it can safely pass through the URL and be caught by HWA_Public::handle_url_errors
+		// Fallback to HMAC-signed URL parameter so attackers cannot forge notices or inject HTML.
 		$redirect_url = add_query_arg(
 			'hwa_error',
-			base64_encode( $message ),
+			HWA_Security::sign_error_message( $message ),
 			$return_to
 		);
 
-		wp_redirect( $redirect_url );
+		wp_safe_redirect( HWA_Security::safe_redirect_url( $redirect_url ) );
 		exit;
 	}
 
@@ -482,6 +684,10 @@ class HWA_REST_Controller extends WP_REST_Controller {
 	 * @param WP_REST_Request $request
 	 */
 	public function firebase_phone_login_preflight( $request ) {
+		if ( 'yes' !== HWA_Settings::get_setting( 'firebase_phone_enabled' ) ) {
+			return new WP_Error( 'phone_auth_disabled', __( 'Phone authentication is disabled.', 'hyper-web-auth' ), array( 'status' => 403 ) );
+		}
+
 		$phone = $request->get_param( 'phone' );
 		if ( empty( $phone ) ) {
 			return new WP_Error( 'missing_phone', __( 'Phone number is required.', 'hyper-web-auth' ), array( 'status' => 400 ) );
@@ -489,7 +695,7 @@ class HWA_REST_Controller extends WP_REST_Controller {
 
 		$phone_e164 = HWA_Security::normalize_phone( $phone );
 		if ( ! HWA_Security::is_valid_phone( $phone_e164 ) ) {
-			return new WP_Error( 'invalid_phone', __( 'Invalid phone number format.', 'hyper-web-auth' ), array( 'status' => 400 ) );
+			return new WP_Error( 'invalid_phone', __( 'Invalid phone number format. Please enter a 10-digit Indian mobile number.', 'hyper-web-auth' ), array( 'status' => 400 ) );
 		}
 
 		$ip = HWA_Security::get_client_ip();
@@ -504,6 +710,8 @@ class HWA_REST_Controller extends WP_REST_Controller {
 		$identity = $this->identity_repo->find_firebase_phone_by_phone( $phone_e164 );
 
 		if ( ! $identity ) {
+			// Record IP attempt even on miss to prevent unthrottled phone enumeration.
+			$this->rate_limiter->record_ip_preflight_attempt( $ip );
 			return new WP_Error( 'phone_not_found', __( 'Phone number does not exist. Please sign up.', 'hyper-web-auth' ), array( 'status' => 404 ) );
 		}
 
@@ -523,6 +731,10 @@ class HWA_REST_Controller extends WP_REST_Controller {
 	 * @param WP_REST_Request $request
 	 */
 	public function firebase_phone_login_complete( $request ) {
+		if ( 'yes' !== HWA_Settings::get_setting( 'firebase_phone_enabled' ) ) {
+			return new WP_Error( 'phone_auth_disabled', __( 'Phone authentication is disabled.', 'hyper-web-auth' ), array( 'status' => 403 ) );
+		}
+
 		$phone             = $request->get_param( 'phone' );
 		$firebase_id_token = $request->get_param( 'firebase_id_token' );
 		$return_to         = $request->get_param( 'return_to' ) ?: wc_get_page_permalink( 'myaccount' );
@@ -532,29 +744,33 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			return new WP_Error( 'missing_params', __( 'Phone and token are required.', 'hyper-web-auth' ), array( 'status' => 400 ) );
 		}
 
+		$phone_e164 = HWA_Security::normalize_phone( $phone );
+		if ( ! HWA_Security::is_valid_phone( $phone_e164 ) ) {
+			return new WP_Error( 'invalid_phone', __( 'Invalid phone number format.', 'hyper-web-auth' ), array( 'status' => 400 ) );
+		}
+
 		$ip = HWA_Security::get_client_ip();
 
 		// Check IP verification limit
 		$verify_limit = $this->rate_limiter->check_firebase_verification_limit( $ip );
 		if ( is_wp_error( $verify_limit ) ) {
-			return clone clone $verify_limit;
+			return $verify_limit;
 		}
-
-		$phone_e164 = HWA_Security::normalize_phone( $phone );
 
 		try {
 			// Verify token server-side
 			$claims = $this->firebase_service->verify_id_token( $firebase_id_token );
 			
 			// Extract claims
-			$token_phone = $this->firebase_service->get_phone_from_verified_token( $claims );
+			$firebase_uid = $this->firebase_service->get_uid_from_verified_token( $claims );
+			$token_phone  = $this->firebase_service->get_phone_from_verified_token( $claims );
 			
 			// Assert phones match
 			$this->firebase_service->assert_phone_matches_expected( $token_phone, $phone_e164 );
 
 		} catch ( \Exception $e ) {
 			$this->rate_limiter->record_firebase_verification_failure( $ip );
-			return new WP_Error( 'verification_failed', $e->getMessage(), array( 'status' => 401 ) );
+			return new WP_Error( 'verification_failed', __( 'Phone verification failed. Please try again.', 'hyper-web-auth' ), array( 'status' => 401 ) );
 		}
 
 		// Token is valid and matches requested phone. Find the user.
@@ -562,6 +778,18 @@ class HWA_REST_Controller extends WP_REST_Controller {
 
 		if ( ! $identity ) {
 			return new WP_Error( 'phone_not_found', __( 'Phone number does not exist. Please sign up.', 'hyper-web-auth' ), array( 'status' => 404 ) );
+		}
+
+		if ( isset( $identity->status ) && 'active' !== $identity->status ) {
+			return new WP_Error( 'identity_disabled', __( 'This login method has been disabled.', 'hyper-web-auth' ), array( 'status' => 403 ) );
+		}
+
+		if ( $identity->provider_uid !== $firebase_uid ) {
+			$uid_owner = $this->identity_repo->find_firebase_phone_by_uid( $firebase_uid );
+			if ( $uid_owner && (int) $uid_owner->id !== (int) $identity->id ) {
+				return new WP_Error( 'uid_conflict', __( 'This verification identity is already linked to another account.', 'hyper-web-auth' ), array( 'status' => 409 ) );
+			}
+			$this->identity_repo->update_firebase_uid( $identity->id, $firebase_uid );
 		}
 
 		// Verify user exists in WP
@@ -575,9 +803,7 @@ class HWA_REST_Controller extends WP_REST_Controller {
 		// Login successful!
 		$this->rate_limiter->clear_firebase_verification_failures( $ip );
 		$this->identity_repo->update_firebase_phone_last_login( $identity->id );
-
-		wp_set_current_user( $user->ID );
-		wp_set_auth_cookie( $user->ID, true );
+		$this->customer_service->login_customer( $user->ID );
 
 		HWA_Database::log_auth_event(
 			$user->ID,
@@ -601,6 +827,10 @@ class HWA_REST_Controller extends WP_REST_Controller {
 	 * @param WP_REST_Request $request
 	 */
 	public function firebase_phone_register_preflight( $request ) {
+		if ( 'yes' !== HWA_Settings::get_setting( 'firebase_phone_enabled' ) ) {
+			return new WP_Error( 'phone_auth_disabled', __( 'Phone authentication is disabled.', 'hyper-web-auth' ), array( 'status' => 403 ) );
+		}
+
 		// Check if registration is enabled
 		if ( 'yes' !== HWA_Settings::get_setting( 'firebase_phone_registration_enabled' ) ) {
 			return new WP_Error( 'registration_disabled', __( 'Phone registration is disabled.', 'hyper-web-auth' ), array( 'status' => 403 ) );
@@ -613,7 +843,7 @@ class HWA_REST_Controller extends WP_REST_Controller {
 
 		$phone_e164 = HWA_Security::normalize_phone( $phone );
 		if ( ! HWA_Security::is_valid_phone( $phone_e164 ) ) {
-			return new WP_Error( 'invalid_phone', __( 'Invalid phone number format.', 'hyper-web-auth' ), array( 'status' => 400 ) );
+			return new WP_Error( 'invalid_phone', __( 'Invalid phone number format. Please enter a 10-digit Indian mobile number.', 'hyper-web-auth' ), array( 'status' => 400 ) );
 		}
 
 		$ip = HWA_Security::get_client_ip();
@@ -621,13 +851,14 @@ class HWA_REST_Controller extends WP_REST_Controller {
 		// Check rate limits
 		$limit_check = $this->rate_limiter->check_firebase_preflight_limit( $phone_e164, $ip );
 		if ( is_wp_error( $limit_check ) ) {
-			return clone $limit_check;
+			return $limit_check;
 		}
 
 		// Check database identity
 		$identity = $this->identity_repo->find_firebase_phone_by_phone( $phone_e164 );
 
 		if ( $identity ) {
+			$this->rate_limiter->record_ip_preflight_attempt( $ip );
 			return new WP_Error( 'phone_exists', __( 'Phone number already exists. Please login.', 'hyper-web-auth' ), array( 'status' => 409 ) );
 		}
 
@@ -647,6 +878,10 @@ class HWA_REST_Controller extends WP_REST_Controller {
 	 * @param WP_REST_Request $request
 	 */
 	public function firebase_phone_register_complete( $request ) {
+		if ( 'yes' !== HWA_Settings::get_setting( 'firebase_phone_enabled' ) ) {
+			return new WP_Error( 'phone_auth_disabled', __( 'Phone authentication is disabled.', 'hyper-web-auth' ), array( 'status' => 403 ) );
+		}
+
 		// Check if registration is enabled
 		if ( 'yes' !== HWA_Settings::get_setting( 'firebase_phone_registration_enabled' ) ) {
 			return new WP_Error( 'registration_disabled', __( 'Phone registration is disabled.', 'hyper-web-auth' ), array( 'status' => 403 ) );
@@ -654,9 +889,9 @@ class HWA_REST_Controller extends WP_REST_Controller {
 
 		$phone             = $request->get_param( 'phone' );
 		$firebase_id_token = $request->get_param( 'firebase_id_token' );
-		$email             = $request->get_param( 'email' );
-		$first_name        = $request->get_param( 'first_name' );
-		$last_name         = $request->get_param( 'last_name' );
+		$email             = sanitize_email( (string) $request->get_param( 'email' ) );
+		$first_name        = sanitize_text_field( (string) $request->get_param( 'first_name' ) );
+		$last_name         = sanitize_text_field( (string) $request->get_param( 'last_name' ) );
 		$return_to         = $request->get_param( 'return_to' ) ?: wc_get_page_permalink( 'myaccount' );
 		$return_to         = HWA_Security::safe_redirect_url( $return_to );
 
@@ -664,41 +899,25 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			return new WP_Error( 'missing_params', __( 'Phone and token are required.', 'hyper-web-auth' ), array( 'status' => 400 ) );
 		}
 
+		$phone_e164 = HWA_Security::normalize_phone( $phone );
+		if ( ! HWA_Security::is_valid_phone( $phone_e164 ) ) {
+			return new WP_Error( 'invalid_phone', __( 'Invalid phone number format.', 'hyper-web-auth' ), array( 'status' => 400 ) );
+		}
+
 		if ( empty( $first_name ) || empty( $last_name ) ) {
 			return new WP_Error( 'missing_fields', __( 'First name and last name are required for registration.', 'hyper-web-auth' ), array( 'status' => 400 ) );
 		}
 
-		// If email is not provided, generate a placeholder based on the phone number.
-		// The user can update their real email later from My Account.
-		if ( empty( $email ) ) {
-			$phone_e164_for_hash = HWA_Security::normalize_phone( $phone );
-			$hash               = substr( hash( 'sha256', $phone_e164_for_hash ), 0, 12 );
-			$site_domain         = wp_parse_url( home_url(), PHP_URL_HOST );
-			$email               = 'phone.' . $hash . '@' . $site_domain;
-		}
-
-		// Validate email (whether user-provided or generated)
-		if ( ! is_email( $email ) ) {
-			return new WP_Error( 'invalid_email', __( 'Invalid email address.', 'hyper-web-auth' ), array( 'status' => 400 ) );
-		}
-
-		// Check if email already exists in WooCommerce
-		if ( email_exists( $email ) ) {
-			return new WP_Error( 'email_exists', __( 'An account is already registered with your email address. Please log in.', 'hyper-web-auth' ), array( 'status' => 409 ) );
-		}
-
 		$ip = HWA_Security::get_client_ip();
 
-		// Check IP verification limit
+		// Check IP verification limit BEFORE token verification or DB lookups
 		$verify_limit = $this->rate_limiter->check_firebase_verification_limit( $ip );
 		if ( is_wp_error( $verify_limit ) ) {
-			return clone clone clone clone $verify_limit;
+			return $verify_limit;
 		}
 
-		$phone_e164 = HWA_Security::normalize_phone( $phone );
-
 		try {
-			// Verify token server-side
+			// Verify token server-side BEFORE checking email_exists (prevents unauthenticated email enumeration)
 			$claims = $this->firebase_service->verify_id_token( $firebase_id_token );
 			
 			// Extract claims
@@ -710,7 +929,27 @@ class HWA_REST_Controller extends WP_REST_Controller {
 
 		} catch ( \Exception $e ) {
 			$this->rate_limiter->record_firebase_verification_failure( $ip );
-			return new WP_Error( 'verification_failed', $e->getMessage(), array( 'status' => 401 ) );
+			return new WP_Error( 'verification_failed', __( 'Phone verification failed. Please try again.', 'hyper-web-auth' ), array( 'status' => 401 ) );
+		}
+
+		// If email is not provided, generate a placeholder based on the phone number.
+		if ( empty( $email ) ) {
+			$hash        = substr( hash( 'sha256', $phone_e164 ), 0, 12 );
+			$site_domain = wp_parse_url( home_url(), PHP_URL_HOST );
+			if ( empty( $site_domain ) || strpos( $site_domain, '.' ) === false ) {
+				$site_domain = 'example.invalid';
+			}
+			$email = 'phone.' . $hash . '@' . $site_domain;
+		}
+
+		// Validate email (whether user-provided or generated)
+		if ( ! is_email( $email ) ) {
+			return new WP_Error( 'invalid_email', __( 'Invalid email address.', 'hyper-web-auth' ), array( 'status' => 400 ) );
+		}
+
+		// Check if email already exists in WooCommerce
+		if ( email_exists( $email ) ) {
+			return new WP_Error( 'email_exists', __( 'An account is already registered with your email address. Please log in.', 'hyper-web-auth' ), array( 'status' => 409 ) );
 		}
 
 		// Double check that phone and UID do not already exist (race condition prevention)
@@ -831,6 +1070,11 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			return new WP_Error( 'missing_params', __( 'Phone and token are required.', 'hyper-web-auth' ), array( 'status' => 400 ) );
 		}
 
+		$phone_e164 = HWA_Security::normalize_phone( $phone );
+		if ( ! HWA_Security::is_valid_phone( $phone_e164 ) ) {
+			return new WP_Error( 'invalid_phone', __( 'Invalid phone number format.', 'hyper-web-auth' ), array( 'status' => 400 ) );
+		}
+
 		$ip = HWA_Security::get_client_ip();
 
 		// Check IP verification limit
@@ -838,8 +1082,6 @@ class HWA_REST_Controller extends WP_REST_Controller {
 		if ( is_wp_error( $verify_limit ) ) {
 			return $verify_limit;
 		}
-
-		$phone_e164 = HWA_Security::normalize_phone( $phone );
 
 		try {
 			// Verify token server-side
@@ -853,23 +1095,33 @@ class HWA_REST_Controller extends WP_REST_Controller {
 
 		} catch ( \Exception $e ) {
 			$this->rate_limiter->record_firebase_verification_failure( $ip );
-			return new WP_Error( 'verification_failed', $e->getMessage(), array( 'status' => 401 ) );
+			return new WP_Error( 'verification_failed', __( 'Phone verification failed. Please try again.', 'hyper-web-auth' ), array( 'status' => 401 ) );
 		}
 
 		$identity = $this->identity_repo->find_firebase_phone_by_phone( $phone_e164 );
 
 		if ( $identity ) {
 			// === LOGIN FLOW ===
+			if ( isset( $identity->status ) && 'active' !== $identity->status ) {
+				return new WP_Error( 'identity_disabled', __( 'This login method has been disabled.', 'hyper-web-auth' ), array( 'status' => 403 ) );
+			}
+
 			if ( $identity->provider_uid !== $firebase_uid ) {
-				// UID mismatch - very rare but possible if user deleted and recreated phone account in Firebase
+				// Ensure the new UID is not already claimed by a different account before updating.
+				$uid_owner = $this->identity_repo->find_firebase_phone_by_uid( $firebase_uid );
+				if ( $uid_owner && (int) $uid_owner->id !== (int) $identity->id ) {
+					return new WP_Error( 'uid_conflict', __( 'This verification identity is already linked to another account.', 'hyper-web-auth' ), array( 'status' => 409 ) );
+				}
 				$this->identity_repo->update_firebase_uid( $identity->id, $firebase_uid );
 			}
 
 			$user = get_userdata( $identity->user_id );
 			if ( ! $user ) {
+				$this->identity_repo->delete_identity( $identity->id );
 				return new WP_Error( 'user_not_found', __( 'Linked user account no longer exists.', 'hyper-web-auth' ), array( 'status' => 404 ) );
 			}
 
+			$this->identity_repo->update_firebase_phone_last_login( $identity->id );
 			$this->customer_service->login_customer( $user->ID );
 
 			$this->rate_limiter->clear_firebase_verification_failures( $ip );
@@ -948,6 +1200,10 @@ class HWA_REST_Controller extends WP_REST_Controller {
 	 * @param WP_REST_Request $request
 	 */
 	public function firebase_phone_link_preflight( $request ) {
+		if ( 'yes' !== HWA_Settings::get_setting( 'firebase_phone_enabled' ) ) {
+			return new WP_Error( 'phone_auth_disabled', __( 'Phone authentication is disabled.', 'hyper-web-auth' ), array( 'status' => 403 ) );
+		}
+
 		$user_id = get_current_user_id();
 		if ( ! $user_id ) {
 			return new WP_Error( 'not_logged_in', __( 'You must be logged in to link a phone number.', 'hyper-web-auth' ), array( 'status' => 401 ) );
@@ -960,7 +1216,7 @@ class HWA_REST_Controller extends WP_REST_Controller {
 
 		$phone_e164 = HWA_Security::normalize_phone( $phone );
 		if ( ! HWA_Security::is_valid_phone( $phone_e164 ) ) {
-			return new WP_Error( 'invalid_phone', __( 'Invalid phone number format.', 'hyper-web-auth' ), array( 'status' => 400 ) );
+			return new WP_Error( 'invalid_phone', __( 'Invalid phone number format. Please enter a 10-digit Indian mobile number.', 'hyper-web-auth' ), array( 'status' => 400 ) );
 		}
 
 		$ip = HWA_Security::get_client_ip();
@@ -971,10 +1227,17 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			return $limit_check;
 		}
 
+		// Ensure this user doesn't already have a phone number linked
+		$existing_user_phone = $this->identity_repo->find_user_firebase_phone_identity( $user_id );
+		if ( $existing_user_phone ) {
+			return new WP_Error( 'phone_already_linked', __( 'A phone number is already linked to your account.', 'hyper-web-auth' ), array( 'status' => 400 ) );
+		}
+
 		// Check database identity
 		$identity = $this->identity_repo->find_firebase_phone_by_phone( $phone_e164 );
 
 		if ( $identity ) {
+			$this->rate_limiter->record_ip_preflight_attempt( $ip );
 			if ( (int) $identity->user_id === (int) $user_id ) {
 				return new WP_Error( 'phone_already_linked', __( 'This phone number is already linked to your account.', 'hyper-web-auth' ), array( 'status' => 400 ) );
 			} else {
@@ -982,8 +1245,9 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			}
 		}
 
-		// Success. Record attempt and allow frontend to proceed.
-		HWA_Database::log_auth_event( null, 'firebase_phone', 'link_preflight', 'success', $ip, 'Phone link preflight passed: ' . HWA_Security::mask_phone( $phone_e164 ) );
+		// Success. Record attempt to enforce cooldown/IP limit and allow frontend to proceed.
+		$this->rate_limiter->record_firebase_preflight_attempt( $phone_e164, $ip );
+		HWA_Database::log_auth_event( $user_id, 'firebase_phone', 'link_preflight', 'success', $ip, 'Phone link preflight passed: ' . HWA_Security::mask_phone( $phone_e164 ) );
 
 		return rest_ensure_response( array(
 			'success' => true,
@@ -997,6 +1261,10 @@ class HWA_REST_Controller extends WP_REST_Controller {
 	 * @param WP_REST_Request $request
 	 */
 	public function firebase_phone_link_complete( $request ) {
+		if ( 'yes' !== HWA_Settings::get_setting( 'firebase_phone_enabled' ) ) {
+			return new WP_Error( 'phone_auth_disabled', __( 'Phone authentication is disabled.', 'hyper-web-auth' ), array( 'status' => 403 ) );
+		}
+
 		$user_id = get_current_user_id();
 		if ( ! $user_id ) {
 			return new WP_Error( 'not_logged_in', __( 'You must be logged in to link a phone number.', 'hyper-web-auth' ), array( 'status' => 401 ) );
@@ -1012,25 +1280,43 @@ class HWA_REST_Controller extends WP_REST_Controller {
 		}
 
 		$phone_e164 = HWA_Security::normalize_phone( $phone );
+		if ( ! HWA_Security::is_valid_phone( $phone_e164 ) ) {
+			return new WP_Error( 'invalid_phone', __( 'Invalid phone number format.', 'hyper-web-auth' ), array( 'status' => 400 ) );
+		}
 
-		$verify_limit = $this->rate_limiter->check_firebase_verification_limit( $phone_e164, $ip );
+		$verify_limit = $this->rate_limiter->check_firebase_verification_limit( $ip );
 		if ( is_wp_error( $verify_limit ) ) {
 			HWA_Database::log_auth_event( $user_id, 'firebase_phone', 'link_failed', 'failed', $ip, 'Verification rate limit exceeded.' );
 			return $verify_limit;
 		}
 
-		$verified_uid = $this->firebase_service->verify_id_token( $firebase_id_token, $phone_e164 );
-
-		if ( is_wp_error( $verified_uid ) ) {
-			$this->rate_limiter->record_verification_failure( $phone_e164, $ip );
-			HWA_Database::log_auth_event( $user_id, 'firebase_phone', 'link_failed', 'failed', $ip, 'Token verification failed: ' . $verified_uid->get_error_message() );
-			return new WP_Error( 'verification_failed', $verified_uid->get_error_message(), array( 'status' => 401 ) );
+		try {
+			$claims       = $this->firebase_service->verify_id_token( $firebase_id_token );
+			$verified_uid = $this->firebase_service->get_uid_from_verified_token( $claims );
+			$token_phone  = $this->firebase_service->get_phone_from_verified_token( $claims );
+			$this->firebase_service->assert_phone_matches_expected( $token_phone, $phone_e164 );
+		} catch ( \Exception $e ) {
+			$this->rate_limiter->record_firebase_verification_failure( $ip );
+			HWA_Database::log_auth_event( $user_id, 'firebase_phone', 'link_failed', 'failed', $ip, 'Token verification failed.' );
+			return new WP_Error( 'verification_failed', __( 'Phone verification failed. Please try again.', 'hyper-web-auth' ), array( 'status' => 401 ) );
 		}
 
 		// Token is valid and phone matches!
 		$this->rate_limiter->clear_firebase_verification_failures( $ip );
 
-		// Final check to prevent race conditions
+		// Ensure current user does not already have a different phone linked
+		$existing_user_phone = $this->identity_repo->find_user_firebase_phone_identity( $user_id );
+		if ( $existing_user_phone ) {
+			if ( $existing_user_phone->phone_e164 === $phone_e164 ) {
+				return rest_ensure_response( array(
+					'success' => true,
+					'message' => __( 'Phone already linked.', 'hyper-web-auth' ),
+				) );
+			}
+			return new WP_Error( 'phone_already_linked', __( 'A phone number is already linked to your account.', 'hyper-web-auth' ), array( 'status' => 400 ) );
+		}
+
+		// Final check to prevent race conditions on phone or Firebase UID
 		$identity = $this->identity_repo->find_firebase_phone_by_phone( $phone_e164 );
 		if ( $identity ) {
 			if ( (int) $identity->user_id === (int) $user_id ) {
@@ -1043,6 +1329,11 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			}
 		}
 
+		$uid_owner = $this->identity_repo->find_firebase_phone_by_uid( $verified_uid );
+		if ( $uid_owner && (int) $uid_owner->user_id !== (int) $user_id ) {
+			return new WP_Error( 'uid_taken', __( 'This Firebase identity is already linked to another account.', 'hyper-web-auth' ), array( 'status' => 409 ) );
+		}
+
 		// Create identity mapping
 		$identity_id = $this->identity_repo->create_firebase_phone_identity( $user_id, $verified_uid, $phone_e164, true );
 
@@ -1051,7 +1342,7 @@ class HWA_REST_Controller extends WP_REST_Controller {
 			return new WP_Error( 'internal_error', __( 'Could not link phone to account due to a database error.', 'hyper-web-auth' ), array( 'status' => 500 ) );
 		}
 
-		HWA_Database::log_auth_event( $user_id, 'firebase_phone', 'link_success', 'success', $ip, 'Phone linking complete.' );
+		HWA_Database::log_auth_event( $user_id, 'firebase_phone', 'link_success', 'success', $ip, 'Phone linking complete: ' . HWA_Security::mask_phone( $phone_e164 ) );
 
 		return rest_ensure_response( array(
 			'success'  => true,

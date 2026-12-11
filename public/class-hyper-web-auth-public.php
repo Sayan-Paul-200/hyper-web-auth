@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * The public-facing functionality of the plugin.
  *
@@ -41,6 +45,16 @@ class Hyper_Web_Auth_Public {
 	private $version;
 
 	/**
+	 * Tracks whether the unified auth form has been rendered on the current page,
+	 * so duplicate legacy login/register forms and reCAPTCHA containers are suppressed.
+	 *
+	 * @since    1.1.0
+	 * @access   private
+	 * @var      bool
+	 */
+	private $unified_form_rendered = false;
+
+	/**
 	 * Initialize the class and set its properties.
 	 *
 	 * @since    1.0.0
@@ -73,7 +87,9 @@ class Hyper_Web_Auth_Public {
 		 * class.
 		 */
 
-		wp_enqueue_style( $this->plugin_name, plugin_dir_url( __FILE__ ) . 'css/hyper-web-auth-public.css', array(), $this->version, 'all' );
+		$css_path = plugin_dir_path( __FILE__ ) . 'css/hyper-web-auth-public.css';
+		$css_ver  = file_exists( $css_path ) ? (string) filemtime( $css_path ) : $this->version;
+		wp_enqueue_style( $this->plugin_name, plugin_dir_url( __FILE__ ) . 'css/hyper-web-auth-public.css', array(), $css_ver, 'all' );
 
 	}
 
@@ -96,7 +112,9 @@ class Hyper_Web_Auth_Public {
 		 * class.
 		 */
 
-		wp_enqueue_script( $this->plugin_name, plugin_dir_url( __FILE__ ) . 'js/hyper-web-auth-public.js', array( 'jquery' ), $this->version, false );
+		$js_path = plugin_dir_path( __FILE__ ) . 'js/hyper-web-auth-public.js';
+		$js_ver  = file_exists( $js_path ) ? (string) filemtime( $js_path ) : $this->version;
+		wp_enqueue_script( $this->plugin_name, plugin_dir_url( __FILE__ ) . 'js/hyper-web-auth-public.js', array( 'jquery' ), $js_ver, true );
 
 		// Localize Firebase configuration for the frontend script
 		$firebase_config = array(
@@ -113,9 +131,12 @@ class Hyper_Web_Auth_Public {
 			'apiRoot'            => rest_url( 'hyper-web-auth/v1/' ),
 			'nonce'              => wp_create_nonce( 'wp_rest' ),
 			'strings'            => array(
-				'invalid_phone'  => __( 'Please enter a valid phone number.', 'hyper-web-auth' ),
+				'invalid_phone'  => __( 'Please enter a valid 10-digit Indian mobile number.', 'hyper-web-auth' ),
+				'invalid_otp'    => __( 'Please enter a valid 6-digit verification code.', 'hyper-web-auth' ),
 				'missing_fields' => __( 'Please fill in all required fields.', 'hyper-web-auth' ),
 				'generic_error'  => __( 'An error occurred. Please try again.', 'hyper-web-auth' ),
+				'firebase_load_error' => __( 'Unable to load verification service. Please refresh the page and try again.', 'hyper-web-auth' ),
+				'confirm_unlink' => __( "Are you sure you want to unlink this login method?\n\nIf you don't know your password, you may be locked out of your account.", 'hyper-web-auth' ),
 			)
 		);
 
@@ -123,29 +144,41 @@ class Hyper_Web_Auth_Public {
 	}
 
 	/**
-	 * Renders the Google Login button on the WooCommerce login form.
+	 * Renders the Google Login button on the WooCommerce login form
+	 * (only when the unified form is not active on this page).
 	 *
 	 * @since 1.0.0
 	 */
 	public function render_google_login_button() {
+		if ( $this->unified_form_rendered ) {
+			return;
+		}
 		$this->render_google_button( 'login', __( 'Continue with Google', 'hyper-web-auth' ) );
 	}
 
 	/**
-	 * Renders the Google Register button on the WooCommerce registration form.
+	 * Renders the Google Register button on the WooCommerce registration form
+	 * (only when the unified form is not active on this page).
 	 *
 	 * @since 1.0.0
 	 */
 	public function render_google_register_button() {
+		if ( $this->unified_form_rendered ) {
+			return;
+		}
 		$this->render_google_button( 'register', __( 'Sign up with Google', 'hyper-web-auth' ) );
 	}
 
 	/**
-	 * Renders the Firebase Phone Login form.
+	 * Renders the Firebase Phone Login form
+	 * (only when the unified form is not active on this page).
 	 *
 	 * @since 1.0.0
 	 */
 	public function render_phone_login_form() {
+		if ( $this->unified_form_rendered ) {
+			return;
+		}
 		if ( 'yes' !== HWA_Settings::get_setting( 'firebase_phone_enabled' ) ) {
 			return;
 		}
@@ -154,11 +187,15 @@ class Hyper_Web_Auth_Public {
 	}
 
 	/**
-	 * Renders the Firebase Phone Register form.
+	 * Renders the Firebase Phone Register form
+	 * (only when the unified form is not active on this page).
 	 *
 	 * @since 1.0.0
 	 */
 	public function render_phone_register_form() {
+		if ( $this->unified_form_rendered ) {
+			return;
+		}
 		if ( 'yes' !== HWA_Settings::get_setting( 'firebase_phone_enabled' ) ) {
 			return;
 		}
@@ -185,6 +222,7 @@ class Hyper_Web_Auth_Public {
 			return;
 		}
 
+		$this->unified_form_rendered = true;
 		include plugin_dir_path( __FILE__ ) . 'partials/unified-auth-form.php';
 	}
 
@@ -215,13 +253,14 @@ class Hyper_Web_Auth_Public {
 		// Forward the return_to destination so the user lands back where they started.
 		// Priority: ?return_to query param (from forced checkout redirect) > current page URL.
 		if ( isset( $_GET['return_to'] ) && ! empty( $_GET['return_to'] ) ) {
-			$return_to = sanitize_text_field( wp_unslash( $_GET['return_to'] ) );
-			$auth_url  = add_query_arg( 'return_to', urlencode( $return_to ), $auth_url );
+			$raw_return_to = sanitize_text_field( wp_unslash( $_GET['return_to'] ) );
+			$return_to     = HWA_Security::safe_redirect_url( $raw_return_to );
+			$auth_url      = add_query_arg( 'return_to', rawurlencode( $return_to ), $auth_url );
 		} else {
 			global $wp;
 			if ( ! empty( $wp->request ) ) {
 				$return_to = home_url( $wp->request );
-				$auth_url  = add_query_arg( 'return_to', urlencode( $return_to ), $auth_url );
+				$auth_url  = add_query_arg( 'return_to', rawurlencode( $return_to ), $auth_url );
 			}
 		}
 
@@ -240,20 +279,87 @@ class Hyper_Web_Auth_Public {
 			return;
 		}
 
-		if ( isset( $_GET['hwa_error'] ) && ! empty( $_GET['hwa_error'] ) ) {
-			$encoded_message = sanitize_text_field( wp_unslash( $_GET['hwa_error'] ) );
-			$message = base64_decode( $encoded_message, true );
+		if ( isset( $_GET['hwa_error'] ) && ! empty( $_GET['hwa_error'] ) && is_string( $_GET['hwa_error'] ) ) {
+			$token   = sanitize_text_field( wp_unslash( $_GET['hwa_error'] ) );
+			$message = HWA_Security::verify_signed_error_message( $token );
 
 			if ( $message ) {
-				// Add the notice. Since we're in template_redirect, the WC session is active.
-				wc_add_notice( wp_kses_post( $message ), 'error' );
-				
-				// Strip the error from the URL to prevent it from showing again on refresh
-				$clean_url = remove_query_arg( 'hwa_error' );
-				wp_safe_redirect( $clean_url );
-				exit;
+				// Strictly escape as plain text to prevent HTML/phishing injection.
+				wc_add_notice( esc_html( $message ), 'error' );
+			}
+
+			// Strip the error parameter from the URL regardless of validity.
+			$clean_url = remove_query_arg( 'hwa_error' );
+			wp_safe_redirect( $clean_url );
+			exit;
+		}
+	}
+
+	/**
+	 * Intercepts direct-checkout add-to-cart requests on the checkout page
+	 * BEFORE WooCommerce adds the product to the cart, when the user is logged out.
+	 * Preserves the direct-checkout URL in `return_to` so login happens first
+	 * without involving the cart while logged out.
+	 *
+	 * Hooked to `wp_loaded` at priority 10 (before WC_Form_Handler::add_to_cart_action at 20).
+	 *
+	 * @since 1.1.0
+	 */
+	public function intercept_direct_checkout_login() {
+		if ( is_admin() || wp_doing_ajax() || wp_doing_cron() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+			return;
+		}
+
+		if ( is_user_logged_in() || ! function_exists( 'wc_get_page_permalink' ) || ! function_exists( 'wc_add_notice' ) ) {
+			return;
+		}
+
+		if ( empty( $_REQUEST['add-to-cart'] ) ) {
+			return;
+		}
+
+		$checkout_url  = wc_get_page_permalink( 'checkout' );
+		$checkout_path = trim( (string) wp_parse_url( $checkout_url, PHP_URL_PATH ), '/' );
+		$request_path  = trim( (string) wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH ), '/' );
+
+		if ( '' === $checkout_path || $checkout_path !== $request_path ) {
+			return;
+		}
+
+		// Preserve direct-checkout parameters so WooCommerce completes it right after login.
+		$checkout_params = array(
+			'add-to-cart' => absint( wp_unslash( $_REQUEST['add-to-cart'] ) ),
+		);
+		if ( ! empty( $_REQUEST['variation_id'] ) ) {
+			$checkout_params['variation_id'] = absint( wp_unslash( $_REQUEST['variation_id'] ) );
+		}
+		if ( ! empty( $_REQUEST['quantity'] ) && is_scalar( $_REQUEST['quantity'] ) ) {
+			$checkout_params['quantity'] = max( 1, absint( wp_unslash( $_REQUEST['quantity'] ) ) );
+		}
+		foreach ( $_REQUEST as $key => $val ) {
+			if ( is_string( $key ) && strpos( $key, 'attribute_' ) === 0 && is_scalar( $val ) ) {
+				$checkout_params[ sanitize_key( $key ) ] = sanitize_text_field( wp_unslash( $val ) );
 			}
 		}
+
+		$return_checkout_url = add_query_arg( $checkout_params, $checkout_url );
+
+		$this->redirect_to_login_for_checkout( $return_checkout_url );
+	}
+
+	/**
+	 * Suppresses the "has been added to your cart [View cart]" notice on the
+	 * checkout page for direct-checkout flows so the cart page is not pushed.
+	 *
+	 * @since  1.1.0
+	 * @param  string $message
+	 * @return string
+	 */
+	public function suppress_cart_notice_on_checkout( $message ) {
+		if ( function_exists( 'is_checkout' ) && is_checkout() ) {
+			return '';
+		}
+		return $message;
 	}
 
 	/**
@@ -263,26 +369,59 @@ class Hyper_Web_Auth_Public {
 	 * @since 1.0.0
 	 */
 	public function force_checkout_login() {
+		if ( is_admin() || wp_doing_ajax() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+			return;
+		}
+
 		// Do not run if WooCommerce functions aren't loaded or user is logged in
 		if ( ! function_exists( 'is_checkout' ) || ! function_exists( 'wc_add_notice' ) || is_user_logged_in() ) {
 			return;
 		}
 
-		// Only intercept if we are on the checkout page (and not the order received endpoint)
-		if ( is_checkout() && ! is_wc_endpoint_url( 'order-received' ) ) {
+		// Only intercept on the checkout form itself (skip order-received and order-pay endpoints)
+		if ( is_checkout() && ! is_wc_endpoint_url( 'order-received' ) && ! is_wc_endpoint_url( 'order-pay' ) ) {
 			// Only intercept if cart has items
 			if ( WC()->cart && ! WC()->cart->is_empty() ) {
-				// Add a notice explaining the redirect
-				wc_add_notice( __( 'Please log in or create an account to proceed to checkout.', 'hyper-web-auth' ), 'notice' );
-
-				// Generate the redirect URL
-				$my_account_url = wc_get_page_permalink( 'myaccount' );
-				$redirect_url   = add_query_arg( 'return_to', 'checkout', $my_account_url );
-
-				wp_safe_redirect( $redirect_url );
-				exit;
+				$this->redirect_to_login_for_checkout( 'checkout' );
 			}
 		}
+	}
+
+	/**
+	 * Sets session notice (clearing any "added to cart" success notices), disables
+	 * caching, and redirects to My Account with `return_to`.
+	 *
+	 * @since 1.1.0
+	 * @param string $return_to Target checkout URL or 'checkout' keyword.
+	 */
+	private function redirect_to_login_for_checkout( $return_to ) {
+		if ( class_exists( 'WooCommerce' ) ) {
+			if ( ! WC()->session ) {
+				WC()->session = new WC_Session_Handler();
+				WC()->session->init();
+			}
+
+			// Ensure guest session cookie is created so the notice survives the 302 redirect.
+			if ( method_exists( WC()->session, 'set_customer_session_cookie' ) ) {
+				WC()->session->set_customer_session_cookie( true );
+			}
+
+			// Strip "added to your cart [View cart]" success notices so login doesn't involve cart UI.
+			if ( function_exists( 'wc_get_notices' ) && function_exists( 'wc_set_notices' ) ) {
+				$notices = wc_get_notices();
+				unset( $notices['success'] );
+				wc_set_notices( $notices );
+			}
+
+			wc_add_notice( __( 'Please log in or create an account to proceed to checkout.', 'hyper-web-auth' ), 'notice' );
+		}
+
+		$my_account_url = wc_get_page_permalink( 'myaccount' );
+		$redirect_url   = add_query_arg( 'return_to', rawurlencode( $return_to ), $my_account_url );
+
+		nocache_headers();
+		wp_safe_redirect( $redirect_url );
+		exit;
 	}
 
 }

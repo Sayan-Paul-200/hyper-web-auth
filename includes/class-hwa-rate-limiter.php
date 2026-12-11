@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * Rate Limiter for Firebase Authentication endpoints.
  *
@@ -26,6 +30,12 @@ class HWA_Rate_Limiter {
 	 * Cooldown period before a specific phone number can request another SMS.
 	 */
 	const PHONE_COOLDOWN_SECONDS = 60;
+
+	/**
+	 * Maximum number of SMS preflight requests allowed per phone number per hour.
+	 */
+	const PHONE_HOURLY_LIMIT = 5;
+	const PHONE_HOURLY_WINDOW = HOUR_IN_SECONDS;
 
 	/**
 	 * Maximum number of SMS requests allowed per IP address per hour.
@@ -72,7 +82,18 @@ class HWA_Rate_Limiter {
 			);
 		}
 
-		// 2. Check IP preflight limit
+		// 2. Check hourly per-phone SMS cap (mitigates distributed IP SMS bombing)
+		$phone_hourly_transient = 'hwa_pf_ph_hr_' . substr( $phone_hash, 0, 32 );
+		$phone_hourly_count     = (int) get_transient( $phone_hourly_transient );
+		if ( $phone_hourly_count >= self::PHONE_HOURLY_LIMIT ) {
+			return new WP_Error(
+				'rate_limit_exceeded',
+				__( 'Too many SMS requests for this phone number. Please try again later.', 'hyper-web-auth' ),
+				array( 'status' => 429 )
+			);
+		}
+
+		// 3. Check IP preflight limit
 		$ip_transient = 'hwa_pf_ip_' . substr( $ip_hash, 0, 32 );
 		$ip_count     = (int) get_transient( $ip_transient );
 		if ( $ip_count >= self::IP_PREFLIGHT_LIMIT ) {
@@ -87,6 +108,21 @@ class HWA_Rate_Limiter {
 	}
 
 	/**
+	 * Records an IP-only preflight attempt (used when phone validation/lookup fails
+	 * so attackers cannot enumerate phone numbers without hitting IP rate limits).
+	 *
+	 * @since  1.1.0
+	 * @param  string $ip The client IP address.
+	 */
+	public function record_ip_preflight_attempt( $ip ) {
+		$ip_hash      = HWA_Security::hash_ip( $ip );
+		$ip_transient = 'hwa_pf_ip_' . substr( $ip_hash, 0, 32 );
+		$ip_count     = (int) get_transient( $ip_transient );
+
+		set_transient( $ip_transient, $ip_count + 1, self::IP_PREFLIGHT_WINDOW );
+	}
+
+	/**
 	 * Records a successful preflight attempt, applying limits.
 	 *
 	 * @since  1.0.0
@@ -95,24 +131,18 @@ class HWA_Rate_Limiter {
 	 */
 	public function record_firebase_preflight_attempt( $phone_e164, $ip ) {
 		$phone_hash = HWA_Security::hash_phone( $phone_e164 );
-		$ip_hash    = HWA_Security::hash_ip( $ip );
 
 		// 1. Set phone cooldown
 		$phone_transient = 'hwa_pf_ph_' . substr( $phone_hash, 0, 32 );
 		set_transient( $phone_transient, time(), self::PHONE_COOLDOWN_SECONDS );
 
-		// 2. Increment IP count
-		$ip_transient = 'hwa_pf_ip_' . substr( $ip_hash, 0, 32 );
-		$ip_count     = (int) get_transient( $ip_transient );
-		
-		if ( $ip_count === 0 ) {
-			// First attempt in window, set transient with full window expiry
-			set_transient( $ip_transient, 1, self::IP_PREFLIGHT_WINDOW );
-		} else {
-			// Increment count. Note: this resets the expiry to IP_PREFLIGHT_WINDOW
-			// which means it acts as a sliding window. This is acceptable for security.
-			set_transient( $ip_transient, $ip_count + 1, self::IP_PREFLIGHT_WINDOW );
-		}
+		// 2. Increment hourly phone cap
+		$phone_hourly_transient = 'hwa_pf_ph_hr_' . substr( $phone_hash, 0, 32 );
+		$phone_hourly_count     = (int) get_transient( $phone_hourly_transient );
+		set_transient( $phone_hourly_transient, $phone_hourly_count + 1, self::PHONE_HOURLY_WINDOW );
+
+		// 3. Increment IP count
+		$this->record_ip_preflight_attempt( $ip );
 	}
 
 	/**

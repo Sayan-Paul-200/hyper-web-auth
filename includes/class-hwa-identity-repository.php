@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * Database repository for customer identities.
  *
@@ -31,9 +35,16 @@ class HWA_Identity_Repository {
 	 * @return object|null The database row object, or null if not found.
 	 */
 	public function find_by_provider_identity( $provider, $raw_identity ) {
+		if ( empty( $provider ) || empty( $raw_identity ) ) {
+			return null;
+		}
+
 		global $wpdb;
 
 		$identity_hash = HWA_Security::hash_identity( $raw_identity );
+		if ( '' === $identity_hash ) {
+			return null;
+		}
 
 		$table_name = $wpdb->prefix . 'hwa_identities';
 
@@ -68,11 +79,15 @@ class HWA_Identity_Repository {
 	 * @return int|false The inserted row ID, or false on failure.
 	 */
 	public function create_google_identity( $user_id, $google_sub, $email, $verified ) {
+		if ( empty( $user_id ) || empty( $google_sub ) ) {
+			return false;
+		}
+
 		global $wpdb;
 
 		$table_name    = $wpdb->prefix . 'hwa_identities';
 		$identity_hash = HWA_Security::hash_identity( $google_sub );
-		$now           = current_time( 'mysql' );
+		$now           = gmdate( 'Y-m-d H:i:s', time() );
 
 		$data = array(
 			'user_id'         => $user_id,
@@ -108,7 +123,7 @@ class HWA_Identity_Repository {
 		global $wpdb;
 
 		$table_name = $wpdb->prefix . 'hwa_identities';
-		$now        = current_time( 'mysql' );
+		$now        = gmdate( 'Y-m-d H:i:s', time() );
 
 		$result = $wpdb->update(
 			$table_name,
@@ -173,10 +188,17 @@ class HWA_Identity_Repository {
 	 * @return object|null
 	 */
 	public function find_firebase_phone_by_phone( $phone_e164 ) {
+		if ( empty( $phone_e164 ) ) {
+			return null;
+		}
+
 		global $wpdb;
 
 		$table_name = $wpdb->prefix . 'hwa_identities';
 		$phone_hash = HWA_Security::hash_phone( $phone_e164 );
+		if ( '' === $phone_hash ) {
+			return null;
+		}
 
 		$query = $wpdb->prepare(
 			"SELECT * FROM $table_name WHERE provider = 'firebase_phone' AND phone_hash = %s LIMIT 1",
@@ -194,10 +216,17 @@ class HWA_Identity_Repository {
 	 * @return object|null
 	 */
 	public function find_firebase_phone_by_uid( $firebase_uid ) {
+		if ( empty( $firebase_uid ) ) {
+			return null;
+		}
+
 		global $wpdb;
 
 		$table_name    = $wpdb->prefix . 'hwa_identities';
 		$identity_hash = HWA_Security::hash_identity( $firebase_uid );
+		if ( '' === $identity_hash ) {
+			return null;
+		}
 
 		$query = $wpdb->prepare(
 			"SELECT * FROM $table_name WHERE provider = 'firebase_phone' AND identity_hash = %s LIMIT 1",
@@ -218,22 +247,27 @@ class HWA_Identity_Repository {
 	 * @return int|false The new identity ID, or false on failure.
 	 */
 	public function create_firebase_phone_identity( $user_id, $firebase_uid, $phone_e164, $verified = true ) {
+		if ( empty( $user_id ) || empty( $firebase_uid ) || empty( $phone_e164 ) || ! is_string( $firebase_uid ) ) {
+			return false;
+		}
+
 		global $wpdb;
 
 		$table_name = $wpdb->prefix . 'hwa_identities';
+		$now        = gmdate( 'Y-m-d H:i:s', time() );
 
 		$data = array(
-			'user_id'          => $user_id,
+			'user_id'          => (int) $user_id,
 			'provider'         => 'firebase_phone',
 			'identity_hash'    => HWA_Security::hash_identity( $firebase_uid ),
-			'identity_display' => $phone_e164,
-			'provider_uid'     => $firebase_uid,
-			'phone_e164'       => $phone_e164,
+			'identity_display' => sanitize_text_field( $phone_e164 ),
+			'provider_uid'     => sanitize_text_field( $firebase_uid ),
+			'phone_e164'       => sanitize_text_field( $phone_e164 ),
 			'phone_hash'       => HWA_Security::hash_phone( $phone_e164 ),
 			'is_verified'      => $verified ? 1 : 0,
 			'status'           => 'active',
-			'linked_at'        => current_time( 'mysql' ),
-			'last_login_at'    => current_time( 'mysql' ),
+			'linked_at'        => $now,
+			'last_login_at'    => $now,
 		);
 
 		$format = array(
@@ -293,7 +327,7 @@ class HWA_Identity_Repository {
 
 		$result = $wpdb->update(
 			$table_name,
-			array( 'last_login_at' => current_time( 'mysql' ) ),
+			array( 'last_login_at' => gmdate( 'Y-m-d H:i:s', time() ) ),
 			array( 'id' => $identity_id ),
 			array( '%s' ),
 			array( '%d' )

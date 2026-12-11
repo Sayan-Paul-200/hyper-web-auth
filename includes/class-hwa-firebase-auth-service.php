@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * Service for Firebase Authentication operations.
  *
@@ -150,13 +154,13 @@ class HWA_Firebase_Auth_Service {
 		}
 
 		if ( defined( 'HWA_FIREBASE_SERVICE_ACCOUNT_PATH' ) && ! empty( HWA_FIREBASE_SERVICE_ACCOUNT_PATH ) ) {
-			if ( file_exists( HWA_FIREBASE_SERVICE_ACCOUNT_PATH ) ) {
+			if ( is_file( HWA_FIREBASE_SERVICE_ACCOUNT_PATH ) && is_readable( HWA_FIREBASE_SERVICE_ACCOUNT_PATH ) ) {
 				return HWA_FIREBASE_SERVICE_ACCOUNT_PATH;
 			}
 		}
 
 		$setting_path = HWA_Settings::get_setting( 'firebase_service_account_path' );
-		if ( ! empty( $setting_path ) && file_exists( $setting_path ) ) {
+		if ( ! empty( $setting_path ) && is_file( $setting_path ) && is_readable( $setting_path ) ) {
 			return $setting_path;
 		}
 
@@ -284,12 +288,21 @@ class HWA_Firebase_Auth_Service {
 		}
 
 		// 5. Validate subject (Firebase UID)
-		if ( empty( $claims['sub'] ) ) {
+		if ( empty( $claims['sub'] ) || ! is_string( $claims['sub'] ) ) {
 			throw new \Exception( 'Firebase ID token is missing the subject (UID) claim.' );
 		}
 
-		// 6. Validate auth_time is in the past
-		if ( ! empty( $claims['auth_time'] ) && $claims['auth_time'] > time() + 300 ) {
+		// 6. Validate expiration and issued-at claims are present and valid
+		if ( empty( $claims['exp'] ) || ! is_numeric( $claims['exp'] ) ) {
+			throw new \Exception( 'Firebase ID token is missing the expiration claim.' );
+		}
+
+		if ( empty( $claims['iat'] ) || ! is_numeric( $claims['iat'] ) || (int) $claims['iat'] > time() + 300 ) {
+			throw new \Exception( 'Firebase ID token has an invalid issued-at (iat) claim.' );
+		}
+
+		// 7. Validate auth_time is in the past
+		if ( ! empty( $claims['auth_time'] ) && (int) $claims['auth_time'] > time() + 300 ) {
 			throw new \Exception( 'Firebase ID token auth_time is in the future.' );
 		}
 
@@ -318,8 +331,8 @@ class HWA_Firebase_Auth_Service {
 			'timeout' => 10,
 		) );
 
-		if ( is_wp_error( $response ) ) {
-			error_log( '[HWA Firebase] Failed to fetch Google public keys: ' . $response->get_error_message() );
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			error_log( '[HWA Firebase] Failed to fetch Google public keys.' );
 			return array();
 		}
 
@@ -331,11 +344,11 @@ class HWA_Firebase_Auth_Service {
 			return array();
 		}
 
-		// Cache based on Google's Cache-Control max-age header
+		// Cache based on Google's Cache-Control max-age header (bounded between 60s and 24h)
 		$cache_control = wp_remote_retrieve_header( $response, 'cache-control' );
 		$max_age       = 3600; // Default: 1 hour
-		if ( preg_match( '/max-age=(\d+)/', $cache_control, $matches ) ) {
-			$max_age = (int) $matches[1];
+		if ( preg_match( '/max-age=(\d+)/', (string) $cache_control, $matches ) ) {
+			$max_age = max( 60, min( (int) $matches[1], DAY_IN_SECONDS ) );
 		}
 
 		set_transient( $transient_key, $keys, $max_age );
@@ -385,7 +398,9 @@ class HWA_Firebase_Auth_Service {
 	 */
 	public function assert_phone_matches_expected( $token_phone, $expected_phone_e164 ) {
 		if ( $token_phone !== $expected_phone_e164 ) {
-			error_log( sprintf( '[HWA Firebase] Phone mismatch! Token phone: %s | Expected phone: %s', $token_phone, $expected_phone_e164 ) );
+			if ( 'yes' === HWA_Settings::get_setting( 'debug_logging' ) ) {
+				error_log( sprintf( '[HWA Firebase] Phone mismatch! Token phone: %s | Expected phone: %s', HWA_Security::mask_phone( $token_phone ), HWA_Security::mask_phone( $expected_phone_e164 ) ) );
+			}
 			throw new \Exception( 'The phone number verified by Firebase does not match the expected phone number.' );
 		}
 	}

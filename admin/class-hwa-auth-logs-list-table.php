@@ -1,4 +1,9 @@
 <?php
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * WP_List_Table for Auth Logs.
  *
@@ -86,16 +91,17 @@ class HWA_Auth_Logs_List_Table extends WP_List_Table {
 	 */
 	public function column_user_id( $item ) {
 		if ( empty( $item['user_id'] ) ) {
-			return '<em>' . __( 'Guest / Unknown', 'hyper-web-auth' ) . '</em>';
+			return '<em>' . esc_html__( 'Guest / Unknown', 'hyper-web-auth' ) . '</em>';
 		}
 
-		$user = get_userdata( $item['user_id'] );
+		$uid  = (int) $item['user_id'];
+		$user = get_userdata( $uid );
 		if ( ! $user ) {
-			return sprintf( __( 'User ID: %d (Deleted)', 'hyper-web-auth' ), $item['user_id'] );
+			return sprintf( esc_html__( 'User ID: %d (Deleted)', 'hyper-web-auth' ), $uid );
 		}
 
-		$edit_link = get_edit_user_link( $item['user_id'] );
-		return sprintf( '<a href="%s">%s</a> (ID: %d)', esc_url( $edit_link ), esc_html( $user->user_login ), $item['user_id'] );
+		$edit_link = get_edit_user_link( $uid );
+		return sprintf( '<a href="%s">%s</a> (ID: %d)', esc_url( $edit_link ), esc_html( $user->user_login ), $uid );
 	}
 
 	/**

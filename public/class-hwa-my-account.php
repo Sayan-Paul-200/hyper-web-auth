@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * Handles WooCommerce My Account integrations.
  *
@@ -95,8 +99,15 @@ class HWA_My_Account {
 		$google_identity = $this->identity_repo->find_user_google_identity( $user_id );
 		$phone_identity  = $this->identity_repo->find_user_firebase_phone_identity( $user_id );
 
-		// Generate link URL for Google
-		$google_link_url = $this->google_service->get_authorization_url( 'link_google', wc_get_account_endpoint_url( 'linked-accounts' ), $user_id );
+		// Generate link URL via REST google/start so OAuth state & HttpOnly CSRF cookie are created on click.
+		$google_link_url = add_query_arg(
+			array(
+				'context'   => 'link_google',
+				'return_to' => rawurlencode( wc_get_account_endpoint_url( 'linked-accounts' ) ),
+				'_wpnonce'  => wp_create_nonce( 'wp_rest' ),
+			),
+			rest_url( 'hyper-web-auth/v1/google/start' )
+		);
 
 		// Pass data to template
 		$data = array(

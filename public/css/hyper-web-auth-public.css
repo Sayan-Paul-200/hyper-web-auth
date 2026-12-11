@@ -38,7 +38,7 @@
 }
 
 .hwa-google-btn:active {
-    background-color: #e8eaed;
+/*     background-color: #e8eaed; */
 }
 
 .hwa-google-icon-wrapper {
@@ -105,8 +105,11 @@
    UNIFIED AUTH FORM (Phase 5)
    ========================================================================== */
 
-/* Hide WooCommerce default login/register forms on My Account when our unified form is present */
-.woocommerce-account .u-columns.col2-set {
+/* Hide WooCommerce default login/register forms ONLY when our unified form is rendered above them */
+#hwa-unified-auth-container ~ .u-columns.col2-set,
+#hwa-unified-auth-container ~ form.woocommerce-form-login,
+#hwa-unified-auth-container ~ form.woocommerce-form-register,
+#hwa-unified-auth-container ~ h2 {
     display: none !important;
 }
 
@@ -159,7 +162,7 @@
 }
 
 .hwa-phone-input-group:focus-within {
-    border-color: #ff3f6c; /* Vibrant Pink */
+/*     border-color: #ff3f6c; Vibrant Pink */
 }
 
 .hwa-country-code {
@@ -207,36 +210,28 @@
 }
 
 .hwa-otp-digit:focus {
-    border-color: #ff3f6c !important;
+    border-color: #000 !important;
     outline: none !important;
     box-shadow: 0 0 0 1px #ff3f6c !important;
     transform: scale(1.05);
 }
 
-/* Primary Button */
+/* Primary Button (inherits active theme .button colors) */
 .hwa-btn-full-width {
     width: 100%;
-    background-color: #ff3f6c !important; /* Myntra Pink */
-    color: #ffffff !important;
     font-weight: 700 !important;
     font-size: 14px !important;
     padding: 15px !important;
-    border: none !important;
     border-radius: 4px !important;
     text-transform: uppercase;
     letter-spacing: 0.5px;
     cursor: pointer;
-    transition: background-color 0.2s;
+    transition: background-color 0.2s, opacity 0.2s;
     margin-bottom: 15px;
 }
 
-.hwa-btn-full-width:hover {
-    background-color: #e53560 !important;
-}
-
 .hwa-btn-full-width:disabled {
-    background-color: #f3f3f3 !important;
-    color: #a9abb3 !important;
+    opacity: 0.6;
     cursor: not-allowed;
 }
 
@@ -276,7 +271,7 @@
 }
 
 .hwa-unified-auth-wrapper .input-text:focus {
-    border-color: #ff3f6c !important;
+/*     border-color: #ff3f6c !important; */
     outline: none !important;
     box-shadow: none !important;
 }

@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * Service for Google OAuth/OpenID Connect.
  *
@@ -53,12 +57,13 @@ class HWA_Google_OAuth_Service {
 	 * Generates the Google authorization URL for the user to visit.
 	 *
 	 * @since  1.0.0
-	 * @param  string $context   The flow context ('login', 'register', 'link_google').
-	 * @param  string $return_to The URL to return to after completion.
-	 * @param  int|null $user_id Optional user ID for linking.
+	 * @param  string   $context    The flow context ('login', 'register', 'link_google').
+	 * @param  string   $return_to  The URL to return to after completion.
+	 * @param  int|null $user_id    Optional user ID for linking.
+	 * @param  string   $nonce_hash Optional SHA-256 hash of browser-bound CSRF token.
 	 * @return string|WP_Error The URL, or WP_Error if settings are missing.
 	 */
-	public function get_authorization_url( $context, $return_to = '', $user_id = null ) {
+	public function get_authorization_url( $context, $return_to = '', $user_id = null, $nonce_hash = '' ) {
 		$client_id    = HWA_Settings::get_setting( 'google_client_id' );
 		$redirect_uri = HWA_Settings::get_setting( 'google_redirect_uri' );
 
@@ -67,7 +72,7 @@ class HWA_Google_OAuth_Service {
 		}
 
 		// Generate and store secure state hash.
-		$raw_state = $this->state_repo->create_state( 'google', $context, $return_to, $user_id );
+		$raw_state = $this->state_repo->create_state( 'google', $context, $return_to, $user_id, $nonce_hash );
 
 		$args = array(
 			'client_id'     => $client_id,
@@ -87,13 +92,14 @@ class HWA_Google_OAuth_Service {
 	 * Exchanges the authorization code for an ID token and validates it.
 	 *
 	 * @since  1.0.0
-	 * @param  string $code  The authorization code from Google.
-	 * @param  string $state The raw state parameter from Google.
+	 * @param  string $code      The authorization code from Google.
+	 * @param  string $state     The raw state parameter from Google.
+	 * @param  string $raw_nonce Optional browser-bound CSRF cookie value.
 	 * @return array|WP_Error Array containing profile and state context, or WP_Error on failure.
 	 */
-	public function handle_callback( $code, $state ) {
+	public function handle_callback( $code, $state, $raw_nonce = '' ) {
 		// 1. Verify and consume the state.
-		$state_data = $this->state_repo->consume_state( $state );
+		$state_data = $this->state_repo->consume_state( $state, $raw_nonce );
 		if ( ! $state_data ) {
 			return new WP_Error( 'invalid_state', __( 'Invalid or expired state parameter. Please try again.', 'hyper-web-auth' ) );
 		}
@@ -103,12 +109,13 @@ class HWA_Google_OAuth_Service {
 		$client_secret = HWA_Settings::get_setting( 'google_client_secret' );
 		$redirect_uri  = HWA_Settings::get_setting( 'google_redirect_uri' );
 
-		if ( empty( $client_secret ) ) {
-			return new WP_Error( 'missing_secret', __( 'Google OAuth Client Secret is missing.', 'hyper-web-auth' ) );
+		if ( empty( $client_id ) || empty( $client_secret ) ) {
+			return new WP_Error( 'missing_secret', __( 'Google OAuth credentials are missing.', 'hyper-web-auth' ) );
 		}
 
 		$response = wp_remote_post( self::TOKEN_URL, array(
-			'body' => array(
+			'timeout' => 10,
+			'body'    => array(
 				'code'          => $code,
 				'client_id'     => $client_id,
 				'client_secret' => $client_secret,
@@ -121,8 +128,13 @@ class HWA_Google_OAuth_Service {
 			return new WP_Error( 'token_exchange_failed', __( 'Failed to exchange authorization code with Google.', 'hyper-web-auth' ) );
 		}
 
-		$body = wp_remote_retrieve_body( $response );
-		$data = json_decode( $body, true );
+		$status_code = wp_remote_retrieve_response_code( $response );
+		$body        = wp_remote_retrieve_body( $response );
+		$data        = json_decode( $body, true );
+
+		if ( 200 !== (int) $status_code && ! isset( $data['error'] ) ) {
+			return new WP_Error( 'token_exchange_failed', __( 'Unexpected response from Google token endpoint.', 'hyper-web-auth' ) );
+		}
 
 		if ( isset( $data['error'] ) ) {
 			return new WP_Error( 'google_error', $data['error_description'] ?? $data['error'] );
@@ -160,7 +172,11 @@ class HWA_Google_OAuth_Service {
 	 */
 	private function validate_id_token( $id_token ) {
 		$client_id = HWA_Settings::get_setting( 'google_client_id' );
-		$jwks      = $this->get_google_jwks();
+		if ( empty( $client_id ) ) {
+			return new WP_Error( 'missing_config', __( 'Google OAuth Client ID is missing.', 'hyper-web-auth' ) );
+		}
+
+		$jwks = $this->get_google_jwks();
 
 		if ( is_wp_error( $jwks ) ) {
 			return $jwks;
@@ -176,22 +192,26 @@ class HWA_Google_OAuth_Service {
 
 			// Strict Audience and Issuer validation
 			$valid_issuers = array( 'accounts.google.com', 'https://accounts.google.com' );
-			if ( ! in_array( $decoded->iss, $valid_issuers, true ) ) {
+			if ( empty( $decoded->iss ) || ! in_array( $decoded->iss, $valid_issuers, true ) ) {
 				throw new Exception( 'Invalid token issuer.' );
 			}
 
-			if ( $decoded->aud !== $client_id ) {
+			if ( empty( $decoded->aud ) || $decoded->aud !== $client_id ) {
 				throw new Exception( 'Invalid token audience.' );
 			}
 
-			if ( empty( $decoded->sub ) ) {
+			if ( empty( $decoded->exp ) ) {
+				throw new Exception( 'Token is missing expiration.' );
+			}
+
+			if ( empty( $decoded->sub ) || ! is_string( $decoded->sub ) ) {
 				throw new Exception( 'Token is missing subject (sub).' );
 			}
 
 			return $decoded;
 
 		} catch ( Exception $e ) {
-			return new WP_Error( 'invalid_token', __( 'Invalid ID token: ', 'hyper-web-auth' ) . $e->getMessage() );
+			return new WP_Error( 'invalid_token', __( 'Invalid ID token.', 'hyper-web-auth' ) );
 		}
 	}
 
@@ -209,9 +229,9 @@ class HWA_Google_OAuth_Service {
 			return $cached_jwks;
 		}
 
-		$response = wp_remote_get( self::CERTS_URL );
+		$response = wp_remote_get( self::CERTS_URL, array( 'timeout' => 10 ) );
 
-		if ( is_wp_error( $response ) ) {
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
 			return new WP_Error( 'jwks_fetch_failed', __( 'Failed to fetch Google public keys.', 'hyper-web-auth' ) );
 		}
 

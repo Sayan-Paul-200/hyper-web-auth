@@ -11,6 +11,10 @@
  * @subpackage Hyper_Web_Auth/public/partials
  */
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 // Ensure variables are set
 $google_identity = isset( $google_identity ) ? $google_identity : null;
 $phone_identity  = isset( $phone_identity ) ? $phone_identity : null;
@@ -96,10 +100,13 @@ $google_link_url = isset( $google_link_url ) ? $google_link_url : '#';
 
 		<!-- Step 1: Phone Input -->
 		<div id="hwa-phone-link-step-1">
-			<p class="form-row form-row-wide">
+			<div class="form-row form-row-wide">
 				<label for="hwa_link_phone"><?php esc_html_e( 'Phone Number', 'hyper-web-auth' ); ?>&nbsp;<span class="required">*</span></label>
-				<input type="tel" class="woocommerce-Input woocommerce-Input--phone input-text" name="hwa_link_phone" id="hwa_link_phone" autocomplete="tel" placeholder="+1234567890" />
-			</p>
+				<div class="hwa-phone-input-group">
+					<span class="hwa-country-code"><?php echo esc_html( HWA_Settings::get_setting( 'firebase_default_country_code', '+91' ) ); ?></span>
+					<input type="tel" class="woocommerce-Input woocommerce-Input--phone input-text hwa-indian-phone-input" name="hwa_link_phone" id="hwa_link_phone" inputmode="numeric" maxlength="16" pattern="[0-9]{10}" autocomplete="tel-national" placeholder="<?php esc_attr_e( '10-digit Mobile Number', 'hyper-web-auth' ); ?>" />
+				</div>
+			</div>
 			
 			<div id="hwa-recaptcha-link-container"></div>
 			
@@ -112,7 +119,7 @@ $google_link_url = isset( $google_link_url ) ? $google_link_url : '#';
 		<div id="hwa-phone-link-step-2" class="hwa-hidden">
 			<p class="form-row form-row-wide">
 				<label for="hwa_link_otp"><?php esc_html_e( 'Verification Code', 'hyper-web-auth' ); ?>&nbsp;<span class="required">*</span></label>
-				<input type="text" class="woocommerce-Input woocommerce-Input--text input-text" name="hwa_link_otp" id="hwa_link_otp" autocomplete="one-time-code" placeholder="123456" />
+				<input type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" class="woocommerce-Input woocommerce-Input--text input-text hwa-otp-single-input" name="hwa_link_otp" id="hwa_link_otp" autocomplete="one-time-code" placeholder="123456" />
 			</p>
 			
 			<p class="form-row">

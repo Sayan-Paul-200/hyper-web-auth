@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * The admin-specific functionality of the plugin.
  *
@@ -132,7 +136,7 @@ class Hyper_Web_Auth_Admin {
 			<hr class="wp-header-end">
 			
 			<form id="hwa-auth-logs-filter" method="get">
-				<input type="hidden" name="page" value="<?php echo esc_attr( $_REQUEST['page'] ); ?>" />
+				<input type="hidden" name="page" value="<?php echo esc_attr( isset( $_REQUEST['page'] ) ? sanitize_key( wp_unslash( $_REQUEST['page'] ) ) : 'hwa-auth-logs' ); ?>" />
 				<?php $list_table->display(); ?>
 			</form>
 		</div>
@@ -271,21 +275,21 @@ class Hyper_Web_Auth_Admin {
 		}
 
 		if ( ! $target_identity ) {
-			wp_redirect( add_query_arg( 'hwa_unlink_error', 'failed', $redirect_url ) );
+			wp_safe_redirect( add_query_arg( 'hwa_unlink_error', 'failed', $redirect_url ) );
 			exit;
 		}
 
 		// --- Lockout Prevention Safety Check ---
 		if ( count( $identities ) <= 1 ) {
-			$user = get_userdata( $user_id );
-			$email = $user->user_email;
+			$user  = get_userdata( $user_id );
+			$email = $user ? $user->user_email : '';
 			
 			// Does the email start with our auto-generated placeholder format?
-			if ( strpos( $email, 'phone.' ) === 0 && strpos( $email, '@' ) !== false ) {
+			if ( ! empty( $email ) && strpos( $email, 'phone.' ) === 0 && strpos( $email, '@' ) !== false ) {
 				$ip = HWA_Security::get_client_ip();
 				HWA_Database::log_auth_event( $user_id, $target_identity->provider, 'admin_unlink_failed', 'failed', $ip, 'Admin unlink blocked by lockout prevention.' );
 				
-				wp_redirect( add_query_arg( 'hwa_unlink_error', 'lockout', $redirect_url ) );
+				wp_safe_redirect( add_query_arg( 'hwa_unlink_error', 'lockout', $redirect_url ) );
 				exit;
 			}
 		}
@@ -296,9 +300,9 @@ class Hyper_Web_Auth_Admin {
 		if ( $deleted ) {
 			$ip = HWA_Security::get_client_ip();
 			HWA_Database::log_auth_event( $user_id, $target_identity->provider, 'admin_unlink_success', 'success', $ip, 'Admin successfully unlinked identity.' );
-			wp_redirect( add_query_arg( 'hwa_unlink_success', '1', $redirect_url ) );
+			wp_safe_redirect( add_query_arg( 'hwa_unlink_success', '1', $redirect_url ) );
 		} else {
-			wp_redirect( add_query_arg( 'hwa_unlink_error', 'failed', $redirect_url ) );
+			wp_safe_redirect( add_query_arg( 'hwa_unlink_error', 'failed', $redirect_url ) );
 		}
 		exit;
 	}

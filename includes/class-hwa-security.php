@@ -1,5 +1,9 @@
 <?php
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
  * Security and cryptographic utility functions.
  *
@@ -106,88 +110,139 @@ class HWA_Security {
 	/**
 	 * Safely retrieves the client's IP address.
 	 *
-	 * Checks common proxy headers (like Cloudflare) but falls back to
-	 * REMOTE_ADDR. This is used primarily for the audit logger.
+	 * Uses REMOTE_ADDR by default to prevent IP spoofing via client-controlled
+	 * proxy headers (e.g. X-Forwarded-For) that would bypass rate limiting.
+	 * Sites behind a trusted reverse proxy/CDN may opt in via the
+	 * `hwa_trust_proxy_headers` filter.
 	 *
 	 * @since  1.0.0
 	 * @return string The IP address, or '0.0.0.0' if not found.
 	 */
 	public static function get_client_ip() {
-		$ip = '0.0.0.0';
+		$trust_proxies = apply_filters( 'hwa_trust_proxy_headers', false );
 
-		$headers = array(
-			'HTTP_CLIENT_IP',
-			'HTTP_X_FORWARDED_FOR',
-			'HTTP_X_FORWARDED',
-			'HTTP_X_CLUSTER_CLIENT_IP',
-			'HTTP_FORWARDED_FOR',
-			'HTTP_FORWARDED',
-			'REMOTE_ADDR',
-		);
+		if ( $trust_proxies ) {
+			$proxy_headers = apply_filters(
+				'hwa_trusted_proxy_headers',
+				array(
+					'HTTP_CF_CONNECTING_IP',
+					'HTTP_X_FORWARDED_FOR',
+					'HTTP_CLIENT_IP',
+				)
+			);
 
-		foreach ( $headers as $header ) {
-			if ( ! empty( $_SERVER[ $header ] ) ) {
-				$ips = explode( ',', $_SERVER[ $header ] );
-				$ip  = trim( $ips[0] ); // Always take the first IP in a proxy chain.
-				
-				// Validate it's a real IP.
-				if ( filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) !== false ) {
-					return $ip;
+			foreach ( $proxy_headers as $header ) {
+				if ( ! empty( $_SERVER[ $header ] ) && is_string( $_SERVER[ $header ] ) ) {
+					$ips = explode( ',', wp_unslash( $_SERVER[ $header ] ) );
+					$ip  = trim( $ips[0] );
+
+					if ( filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) !== false ) {
+						return $ip;
+					}
 				}
 			}
 		}
 
-		// Fallback to REMOTE_ADDR even if it's a private range (e.g. localhost testing).
-		if ( ! empty( $_SERVER['REMOTE_ADDR'] ) ) {
-			$ip = trim( $_SERVER['REMOTE_ADDR'] );
+		if ( ! empty( $_SERVER['REMOTE_ADDR'] ) && is_string( $_SERVER['REMOTE_ADDR'] ) ) {
+			$remote_ip = trim( wp_unslash( $_SERVER['REMOTE_ADDR'] ) );
+			if ( filter_var( $remote_ip, FILTER_VALIDATE_IP ) !== false ) {
+				return $remote_ip;
+			}
 		}
 
-		return $ip;
+		return '0.0.0.0';
 	}
 
 	/**
 	 * Normalizes a phone number to E.164 format.
-	 * Strips spaces, dashes, and parentheses. Ensures leading +.
+	 *
+	 * For Indian websites (default country code +91), strips any pasted +91,
+	 * 0091, 91 (12+ digits), or leading 0 (11 digits) and keeps strictly digits
+	 * so it normalizes cleanly to +91XXXXXXXXXX.
 	 *
 	 * @since  1.0.0
 	 * @param  string $phone Raw phone string.
-	 * @return string Normalized phone string.
+	 * @return string Normalized phone string, or empty string on invalid input.
 	 */
 	public static function normalize_phone( $phone ) {
-		// Remove everything except plus sign and digits.
-		$normalized = preg_replace( '/[^+\d]/', '', $phone );
-
-		if ( empty( $normalized ) ) {
+		if ( ! is_scalar( $phone ) ) {
 			return '';
 		}
 
-		// If it already starts with '+', treat as E.164-like input — nothing to prepend.
-		if ( strpos( $normalized, '+' ) === 0 ) {
-			return $normalized;
+		$raw = trim( (string) $phone );
+		if ( '' === $raw ) {
+			return '';
 		}
 
-		// Does not start with '+' — prepend the configured default country code.
-		$default_code = HWA_Settings::get_setting( 'firebase_default_country_code', '+91' );
+		// Keep only '+' and digits for prefix inspection.
+		$cleaned = preg_replace( '/[^+\d]/', '', $raw );
+		if ( empty( $cleaned ) ) {
+			return '';
+		}
 
-		// Strip any non-digit/non-plus from the code itself, ensure it starts with '+'.
-		$default_code = preg_replace( '/[^+\d]/', '', $default_code );
-		if ( strpos( $default_code, '+' ) !== 0 ) {
+		$default_code = HWA_Settings::get_setting( 'firebase_default_country_code', '+91' );
+		$default_code = preg_replace( '/[^+\d]/', '', (string) $default_code );
+		if ( '' === $default_code ) {
+			$default_code = '+91';
+		} elseif ( strpos( $default_code, '+' ) !== 0 ) {
 			$default_code = '+' . $default_code;
 		}
 
-		return $default_code . $normalized;
+		// Indian phone normalization (+91 + 10 digits).
+		if ( '+91' === $default_code ) {
+			if ( strpos( $cleaned, '+91' ) === 0 ) {
+				$digits = preg_replace( '/\D/', '', substr( $cleaned, 3 ) );
+				return '' !== $digits ? '+91' . $digits : '';
+			}
+
+			// Reject explicit non-Indian international prefixes (e.g. +1, +44).
+			if ( strpos( $cleaned, '+' ) === 0 ) {
+				return $cleaned;
+			}
+
+			$digits = preg_replace( '/\D/', '', $cleaned );
+			if ( strpos( $digits, '0091' ) === 0 && strlen( $digits ) >= 14 ) {
+				$digits = substr( $digits, 4 );
+			} elseif ( strpos( $digits, '91' ) === 0 && strlen( $digits ) >= 12 ) {
+				$digits = substr( $digits, 2 );
+			} elseif ( strpos( $digits, '0' ) === 0 && strlen( $digits ) === 11 ) {
+				$digits = substr( $digits, 1 );
+			}
+
+			return '' !== $digits ? '+91' . $digits : '';
+		}
+
+		// Generic E.164 normalization for non-+91 configurations.
+		if ( strpos( $cleaned, '+' ) === 0 ) {
+			return '+' . preg_replace( '/\D/', '', substr( $cleaned, 1 ) );
+		}
+
+		$digits = preg_replace( '/\D/', '', $cleaned );
+		return '' !== $digits ? $default_code . $digits : '';
 	}
 
 	/**
-	 * Validates if a phone number matches basic E.164 requirements
-	 * (starts with +, followed by 1 to 15 digits).
+	 * Validates if a phone number matches strict format requirements.
+	 *
+	 * When configured for India (+91), strictly requires +91 followed by
+	 * exactly 10 digits. Otherwise requires valid E.164 (+ followed by 7-15 digits).
 	 *
 	 * @since  1.0.0
 	 * @param  string $phone Normalized phone string.
-	 * @return bool True if valid E.164 format.
+	 * @return bool True if valid format.
 	 */
 	public static function is_valid_phone( $phone ) {
-		return preg_match( '/^\+[1-9]\d{1,14}$/', $phone ) === 1;
+		if ( ! is_string( $phone ) || '' === $phone ) {
+			return false;
+		}
+
+		$default_code = HWA_Settings::get_setting( 'firebase_default_country_code', '+91' );
+		$default_code = preg_replace( '/[^+\d]/', '', (string) $default_code );
+		if ( '' === $default_code || '+91' === $default_code || '91' === $default_code ) {
+			return preg_match( '/^\+91\d{10}$/', $phone ) === 1;
+		}
+
+		return preg_match( '/^\+[1-9]\d{6,14}$/', $phone ) === 1;
 	}
 
 	/**
@@ -212,14 +267,24 @@ class HWA_Security {
 	}
 
 	/**
-	 * Masks a phone number for safe logging (e.g., +15551234567 -> +1******4567).
+	 * Masks a phone number for safe logging (e.g., +919876543210 -> +91******3210).
 	 *
 	 * @since 1.0.0
 	 * @param string $phone The E.164 formatted phone number.
 	 * @return string The masked phone number.
 	 */
 	public static function mask_phone( $phone ) {
-		return $phone;
+		$phone = (string) $phone;
+		$len   = strlen( $phone );
+		if ( $len <= 4 ) {
+			return str_repeat( '*', $len );
+		}
+
+		$prefix = ( strpos( $phone, '+91' ) === 0 ) ? '+91' : substr( $phone, 0, min( 3, $len - 4 ) );
+		$suffix = substr( $phone, -4 );
+		$masked_len = max( 2, $len - strlen( $prefix ) - strlen( $suffix ) );
+
+		return $prefix . str_repeat( '*', $masked_len ) . $suffix;
 	}
 
 	/**
@@ -230,7 +295,79 @@ class HWA_Security {
 	 * @return string The masked email address.
 	 */
 	public static function mask_email( $email ) {
-		return $email;
+		$email = (string) $email;
+		if ( strpos( $email, '@' ) === false ) {
+			return '***';
+		}
+
+		list( $local, $domain ) = explode( '@', $email, 2 );
+		$local_len = strlen( $local );
+		if ( $local_len <= 2 ) {
+			$masked_local = substr( $local, 0, 1 ) . '*';
+		} else {
+			$masked_local = substr( $local, 0, 2 ) . str_repeat( '*', max( 2, $local_len - 2 ) );
+		}
+
+		return $masked_local . '@' . $domain;
+	}
+
+	/**
+	 * Signs an error message for safe transit through redirect URLs,
+	 * preventing arbitrary error notice spoofing and HTML injection.
+	 *
+	 * @since  1.1.0
+	 * @param  string $message Plain-text error message.
+	 * @return string URL-safe token.
+	 */
+	public static function sign_error_message( $message ) {
+		$clean   = sanitize_text_field( (string) $message );
+		$payload = base64_encode( wp_json_encode( array(
+			'msg' => $clean,
+			'exp' => time() + 120,
+		) ) );
+		$sig     = hash_hmac( 'sha256', $payload, wp_salt( 'auth' ) );
+
+		return rawurlencode( $payload . '.' . $sig );
+	}
+
+	/**
+	 * Verifies and decodes a signed error message token.
+	 *
+	 * @since  1.1.0
+	 * @param  string $token The token from $_GET['hwa_error'].
+	 * @return string|null Plain-text error message if valid and unexpired, null otherwise.
+	 */
+	public static function verify_signed_error_message( $token ) {
+		if ( ! is_string( $token ) || strpos( $token, '.' ) === false ) {
+			return null;
+		}
+
+		$parts = explode( '.', $token, 2 );
+		if ( count( $parts ) !== 2 ) {
+			return null;
+		}
+
+		list( $payload, $sig ) = $parts;
+		$expected_sig = hash_hmac( 'sha256', $payload, wp_salt( 'auth' ) );
+		if ( ! hash_equals( $expected_sig, $sig ) ) {
+			return null;
+		}
+
+		$decoded_json = base64_decode( $payload, true );
+		if ( false === $decoded_json ) {
+			return null;
+		}
+
+		$data = json_decode( $decoded_json, true );
+		if ( ! is_array( $data ) || empty( $data['msg'] ) || empty( $data['exp'] ) ) {
+			return null;
+		}
+
+		if ( (int) $data['exp'] < time() ) {
+			return null;
+		}
+
+		return sanitize_text_field( $data['msg'] );
 	}
 
 }
